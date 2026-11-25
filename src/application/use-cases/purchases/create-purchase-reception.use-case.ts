@@ -38,6 +38,8 @@ export interface CreatePurchaseReceptionDto {
   supplierName?: string;
   supplierRif?: string;
   ndrNumber?: string;
+  supplierInvoiceNumber?: string;
+  invoiceNumber?: string;
   warehouseName?: string;
   paymentTerm?: string;
   currency?: string;
@@ -118,6 +120,13 @@ export class CreatePurchaseReceptionUseCase {
 
       if (!order) {
         throw new NotFoundException(`La Orden de Compra con ID ${dto.orderId} no existe`);
+      }
+
+      const effectiveInvoiceNumber = (dto.supplierInvoiceNumber || dto.invoiceNumber || '').trim();
+      if (!effectiveInvoiceNumber) {
+        throw new BadRequestException(
+          'Es obligatorio ingresar el Número de Factura Fiscal del Proveedor para poder procesar la recepción en almacén.'
+        );
       }
 
       if (order.tenant_id && !validTenantId) {
@@ -363,7 +372,8 @@ export class CreatePurchaseReceptionUseCase {
           reference_document_id: savedReception.id,
           reference_document_number: receptionNumber,
           reference_date: new Date().toISOString().split('T')[0],
-          notes: `Recepción ${receptionNumber} - Guía NDR: ${dto.ndrNumber || 'N/A'} - Condición: ${reception.payment_term || 'CONTADO'}`,
+          supplier_invoice_number: effectiveInvoiceNumber,
+          notes: `Recepción ${receptionNumber} - Factura: ${effectiveInvoiceNumber} - Guía NDR: ${dto.ndrNumber || 'N/A'} - Condición: ${reception.payment_term || 'CONTADO'}`,
           previous_balance: 0,
           period_amount: totalReceptionUsd,
           total_paid: 0,
