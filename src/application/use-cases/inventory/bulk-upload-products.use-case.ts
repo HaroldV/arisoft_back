@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { CreateProductDto } from './create-product.dto';
 import { ProductRepository } from '../../../infrastructure/persistence/typeorm/repositories/product.repository';
@@ -9,6 +9,7 @@ import { Category } from '../../../domain/entities/category.entity';
 import { ProductBatch } from '../../../domain/entities/product-batch.entity';
 import { WarehouseLocation, LocationType } from '../../../domain/entities/warehouse-location.entity';
 import { StockBalance } from '../../../domain/entities/stock-balance.entity';
+import { Tenant } from '../../../domain/entities/tenant.entity';
 
 @Injectable()
 export class BulkUploadProductsUseCase {
@@ -23,6 +24,18 @@ export class BulkUploadProductsUseCase {
    * Purpose: Handle CSV data, validate SKUs, and perform atomic transaction insert.
    */
   async execute(tenantId: string, products: CreateProductDto[], user?: { id: string; name?: string }) {
+    // 0. Verify if bulk upload has already been completed for this tenant and is not temporarily unlocked
+    const tenant = await this.dataSource.getRepository(Tenant).findOne({ where: { id: tenantId } });
+    if (tenant) {
+      const hasCompleted = Boolean(tenant.settings?.bulk_upload_completed);
+      const isAllowedByAdmin = Boolean(tenant.settings?.bulk_upload_allowed);
+      if (hasCompleted && !isAllowedByAdmin) {
+        throw new ForbiddenException(
+          'La carga masiva inicial ya fue ejecutada para esta empresa. Para realizar una nueva carga masiva, solicite habilitación temporal a la administración o cargue mercadería mediante Facturas de Compra.'
+        );
+      }
+    }
+
     const results = {
       success: [],
       errors: [],
@@ -221,6 +234,16 @@ export class BulkUploadProductsUseCase {
       });
     } catch (txError: any) {
       throw txError;
+    }
+
+    // 4. Mark bulk upload as completed and revoke temporary allowance if any products were registered
+    if (results.success.length > 0 && tenant) {
+      tenant.settings = {
+        ...(tenant.settings || {}),
+        bulk_upload_completed: true,
+        bulk_upload_allowed: false,
+      };
+      await this.dataSource.getRepository(Tenant).save(tenant);
     }
 
     return results;

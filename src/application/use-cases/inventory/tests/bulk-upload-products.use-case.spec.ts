@@ -38,6 +38,10 @@ describe('BulkUploadProductsUseCase', () => {
 
     mockDataSource = {
       transaction: jest.fn().mockImplementation(async (cb) => cb(mockManager)),
+      getRepository: jest.fn().mockReturnValue({
+        findOne: jest.fn().mockResolvedValue(null),
+        save: jest.fn().mockImplementation(async (t) => t),
+      }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
