@@ -21,6 +21,7 @@ describe('DisassembleBundleUseCase (TDD)', () => {
     mockProductRepo = {
       findById: jest.fn(),
       getStockForWarehouse: jest.fn(),
+      getPhysicalStockForWarehouse: jest.fn(),
     };
     mockComponentRepo = {
       findByParentId: jest.fn(),
@@ -76,7 +77,8 @@ describe('DisassembleBundleUseCase (TDD)', () => {
     const comp = new ProductComponent({ parent_product_id: parentId, child_product_id: childId, quantity: 20 });
     mockProductRepo.findById.mockResolvedValueOnce(parent);
     mockComponentRepo.findByParentId.mockResolvedValueOnce([comp]);
-    mockProductRepo.getStockForWarehouse.mockResolvedValueOnce(0); // 0 bultos disponibles
+    mockProductRepo.getPhysicalStockForWarehouse.mockResolvedValueOnce(0); // 0 bultos armados físicamente
+    mockProductRepo.getStockForWarehouse.mockResolvedValueOnce(0);
 
     await expect(
       useCase.execute(tenantId, userId, parentId, { warehouseId, bundlesToDisassemble: 1 })
@@ -91,7 +93,8 @@ describe('DisassembleBundleUseCase (TDD)', () => {
     
     mockProductRepo.findById.mockResolvedValueOnce(parent);
     mockComponentRepo.findByParentId.mockResolvedValueOnce([comp]);
-    mockProductRepo.getStockForWarehouse.mockResolvedValueOnce(3); // 3 bultos en almacén
+    mockProductRepo.getPhysicalStockForWarehouse.mockResolvedValueOnce(3); // 3 bultos armados físicamente en almacén
+    mockProductRepo.getStockForWarehouse.mockResolvedValueOnce(3);
 
     const result = await useCase.execute(tenantId, userId, parentId, {
       warehouseId,

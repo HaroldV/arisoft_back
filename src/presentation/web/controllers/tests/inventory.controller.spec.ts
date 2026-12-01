@@ -13,6 +13,7 @@ describe('InventoryController', () => {
   let registerPurchaseUseCase: RegisterPurchaseUseCase;
   let updateUseCase: UpdateProductUseCase;
   let deleteUseCase: DeleteProductUseCase;
+  let assembleBundleUseCase: any;
   let productRepo: jest.Mocked<ProductRepository>;
   let purchaseInvoiceRepo: jest.Mocked<PurchaseInvoiceRepository>;
 
@@ -52,6 +53,9 @@ describe('InventoryController', () => {
     const disassembleBundleUseCase = {
       execute: jest.fn(),
     } as any;
+    assembleBundleUseCase = {
+      execute: jest.fn(),
+    };
     const getParentBundlesUseCase = {
       execute: jest.fn(),
     } as any;
@@ -69,6 +73,7 @@ describe('InventoryController', () => {
       createStockAdjustmentUseCase,
       setProductComponentsUseCase,
       disassembleBundleUseCase,
+      assembleBundleUseCase,
       getParentBundlesUseCase,
       productComponentRepo,
       productRepo,
@@ -239,6 +244,43 @@ describe('InventoryController', () => {
 
       const resPut = await controller.updateProductPut(productId, tenantId, userPayload as any, mockRequest as any);
       expect(resPut).toHaveProperty('id', productId);
+    });
+  });
+
+  describe('assembleBundle (POST /inventory/products/:id/assemble)', () => {
+    it('should call assembleBundleUseCase.execute with correct parameters', async () => {
+      const tenantId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
+      const productId = '85662d3e-b937-49ca-8d27-b8e2016cde0a';
+      const userId = 'user-test-uuid';
+      const dto = {
+        warehouseId: 'wh-test-uuid',
+        bundlesToAssemble: 2,
+        notes: 'Armado de combo test',
+      };
+      const mockRequest = {
+        user: {
+          sub: userId,
+          tenant_id: tenantId,
+        },
+      };
+
+      assembleBundleUseCase.execute.mockResolvedValueOnce({
+        message: 'Se armaron exitosamente 2 bulto(s).',
+        bundles_assembled: 2,
+      });
+
+      const res = await controller.assembleBundle(productId, tenantId, mockRequest as any, dto as any);
+
+      expect(assembleBundleUseCase.execute).toHaveBeenCalledWith(
+        tenantId,
+        userId,
+        productId,
+        dto
+      );
+      expect(res).toEqual({
+        message: 'Se armaron exitosamente 2 bulto(s).',
+        bundles_assembled: 2,
+      });
     });
   });
 });

@@ -57,6 +57,7 @@ import { LogoutUseCase } from './application/use-cases/auth/logout.use-case';
 import { ChangeInitialPasswordUseCase } from './application/use-cases/auth/change-initial-password.use-case';
 import { ExchangeRateService } from './infrastructure/finance/exchange-rate.service';
 import { BcvCronService } from './infrastructure/finance/bcv-cron.service';
+import { AutoCloseShiftCronService } from './infrastructure/finance/auto-close-shift-cron.service';
 import { JwtStrategy } from './infrastructure/auth/strategies/jwt.strategy';
 import { JwtAuthGuard } from './infrastructure/auth/guards/jwt-auth.guard';
 import { Provider } from './domain/entities/provider.entity';
@@ -155,6 +156,7 @@ import { S3Service } from './infrastructure/storage/s3-service';
 
 import { SetProductComponentsUseCase } from './application/use-cases/inventory/set-product-components.use-case';
 import { DisassembleBundleUseCase } from './application/use-cases/inventory/disassemble-bundle.use-case';
+import { AssembleBundleUseCase } from './application/use-cases/inventory/assemble-bundle.use-case';
 import { GetParentBundlesUseCase } from './application/use-cases/inventory/get-parent-bundles.use-case';
 import { ProductComponentRepository } from './infrastructure/persistence/typeorm/repositories/product-component.repository';
 import { ProductComponent } from './domain/entities/product-component.entity';
@@ -290,6 +292,7 @@ import { ALL_ENTITIES } from './domain/entities';
     BranchesUseCase,
     SetProductComponentsUseCase,
     DisassembleBundleUseCase,
+    AssembleBundleUseCase,
     GetParentBundlesUseCase,
 
     // Core Services & Auth Guards
@@ -298,6 +301,7 @@ import { ALL_ENTITIES } from './domain/entities';
     JwtAuthGuard,
     ExchangeRateService,
     BcvCronService,
+    AutoCloseShiftCronService,
     StockSnapshotService,
     S3Service,
     DatabaseMigrationService,
