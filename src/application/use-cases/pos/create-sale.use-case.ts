@@ -20,6 +20,7 @@ import { BankMovement } from '../../../domain/entities/bank-movement.entity';
 import { CommercialDocument, CommercialDocumentType, DocumentStatus } from '../../../domain/entities/commercial-document.entity';
 import { CommercialDocumentItem } from '../../../domain/entities/commercial-document-item.entity';
 import { Client } from '../../../domain/entities/client.entity';
+import { ProductComponent } from '../../../domain/entities/product-component.entity';
 
 @Injectable()
 export class CreateSaleUseCase {
@@ -72,27 +73,110 @@ export class CreateSaleUseCase {
     // Map products for easy access
     const productMap = new Map(products.map(p => [p.id, p]));
 
-    // 3. Fetch current stocks
-    const stockMap = await this.stockMoveRepo.getCurrentStocks(uniqueProductIds);
+    // 2.1 Identificar productos compuestos y cargar sus componentes para validar y descontar inventario de los hijos
+    const compoundProductIds = products
+      .filter(p => (p.product_type || '').toUpperCase() === 'COMPOUND')
+      .map(p => p.id);
+
+    const componentsByParent = new Map<string, ProductComponent[]>();
+    const childProductIdsToFetch = new Set<string>();
+
+    if (compoundProductIds.length > 0) {
+      const components = await this.dataSource
+        .getRepository(ProductComponent)
+        .createQueryBuilder('pc')
+        .leftJoinAndSelect('pc.child_product', 'child_product')
+        .where('pc.tenant_id = :tenantId', { tenantId })
+        .andWhere('pc.parent_product_id IN (:...compoundProductIds)', { compoundProductIds })
+        .getMany();
+
+      for (const comp of components) {
+        if (!componentsByParent.has(comp.parent_product_id)) {
+          componentsByParent.set(comp.parent_product_id, []);
+        }
+        componentsByParent.get(comp.parent_product_id)!.push(comp);
+        childProductIdsToFetch.add(comp.child_product_id);
+      }
+    }
+
+    // 3. Fetch current stocks (de productos simples y de componentes hijos)
+    const allProductIdsToStockCheck = Array.from(new Set([...uniqueProductIds, ...childProductIdsToFetch]));
+    const stockMap = await this.stockMoveRepo.getCurrentStocks(allProductIdsToStockCheck);
 
     // 4. Validate stock policies
     const itemStockRemanents = new Map<string, number>();
+    const childDeductionStockMap = new Map<string, number>(stockMap);
     let requiresJustification = false;
 
     for (const item of dto.items) {
-      const currentStock = stockMap.get(item.productId) || 0;
-      const remanent = currentStock - item.quantity;
-      itemStockRemanents.set(item.productId, remanent);
+      const prod = productMap.get(item.productId)!;
+      const isCompound = (prod.product_type || '').toUpperCase() === 'COMPOUND';
 
-      if (remanent < 0) {
-        if (!allowNegativeStock) {
-          const prod = productMap.get(item.productId);
-          const productName = prod?.name || item.productId;
-          throw new BadRequestException(
-            BACKEND_SYSTEM_CONSTANTS.MESSAGES.INSUFFICIENT_STOCK(productName, currentStock, item.quantity),
-          );
+      if (isCompound) {
+        // En productos compuestos bajo Modelo 1 (Receta Dinámica):
+        // 1. Si existen unidades del combo pre-ensambladas físicamente en el almacén, se descuentan primero.
+        // 2. Si no hay bultos ensamblados (o son insuficientes), las unidades restantes se satisfacen
+        //    descontando directamente de los componentes de la receta en tiempo real.
+        const currentBundleStock = Math.max(0, childDeductionStockMap.get(item.productId) || 0);
+        const physicalToUse = Math.min(currentBundleStock, item.quantity);
+        const dynamicToAssemble = item.quantity - physicalToUse;
+
+        // Actualizar remanente físico del combo
+        const bundleRemanent = currentBundleStock - physicalToUse;
+        childDeductionStockMap.set(item.productId, bundleRemanent);
+        itemStockRemanents.set(item.productId, bundleRemanent);
+
+        // Si se requiere ensamblaje dinámico, validar disponibilidad de cada componente hijo
+        if (dynamicToAssemble > 0) {
+          const comps = componentsByParent.get(item.productId) || [];
+          if (comps.length === 0 && physicalToUse < item.quantity) {
+            // No tiene receta configurada ni stock físico suficiente
+            if (!allowNegativeStock) {
+              throw new BadRequestException(
+                BACKEND_SYSTEM_CONSTANTS.MESSAGES.INSUFFICIENT_STOCK(prod.name, currentBundleStock, item.quantity),
+              );
+            }
+            requiresJustification = true;
+          }
+
+          for (const comp of comps) {
+            const requiredChildUnits = Number(comp.quantity) * dynamicToAssemble;
+            const currentChildStock = childDeductionStockMap.get(comp.child_product_id) || 0;
+            const childRemanent = currentChildStock - requiredChildUnits;
+            childDeductionStockMap.set(comp.child_product_id, childRemanent);
+            itemStockRemanents.set(comp.child_product_id, childRemanent);
+
+            if (childRemanent < 0) {
+              if (!allowNegativeStock) {
+                const childName = comp.child_product?.name || comp.child_product_id;
+                throw new BadRequestException(
+                  BACKEND_SYSTEM_CONSTANTS.MESSAGES.INSUFFICIENT_COMPOUND_COMPONENT_STOCK(
+                    prod.name,
+                    childName,
+                    currentChildStock,
+                    requiredChildUnits,
+                  ),
+                );
+              }
+              requiresJustification = true;
+            }
+          }
         }
-        requiresJustification = true;
+      } else {
+        const currentStock = childDeductionStockMap.get(item.productId) || 0;
+        const remanent = currentStock - item.quantity;
+        childDeductionStockMap.set(item.productId, remanent);
+        itemStockRemanents.set(item.productId, remanent);
+
+        if (remanent < 0) {
+          if (!allowNegativeStock) {
+            const productName = prod?.name || item.productId;
+            throw new BadRequestException(
+              BACKEND_SYSTEM_CONSTANTS.MESSAGES.INSUFFICIENT_STOCK(productName, currentStock, item.quantity),
+            );
+          }
+          requiresJustification = true;
+        }
       }
     }
 
@@ -278,8 +362,9 @@ export class CreateSaleUseCase {
       // Process items and stock movements
       for (const item of dto.items) {
         const prod = productMap.get(item.productId)!;
+        const isCompound = (prod.product_type || '').toUpperCase() === 'COMPOUND';
 
-        // Save sale item line
+        // Save sale item line (siempre registra el producto comercial vendido)
         await manager.save(SaleItem, new SaleItem({
           sale_id: sale.id,
           product_id: item.productId,
@@ -287,22 +372,68 @@ export class CreateSaleUseCase {
           price_at_time_usd: prod.price_usd,
         }));
 
-        // Insert double-entry negative stock move (SALE)
-        const finalRemanent = itemStockRemanents.get(item.productId)!;
-        const justification = finalRemanent < 0 ? dto.negativeStockJustification?.trim() : undefined;
+        if (isCompound) {
+          // Modelo 1: Si había bultos físicos pre-armados, se descuenta esa parte del producto compuesto
+          const currentPhys = Math.max(0, stockMap.get(item.productId) || 0);
+          const physicalToUse = Math.min(currentPhys, item.quantity);
+          const dynamicToAssemble = item.quantity - physicalToUse;
 
-        await manager.save(StockMove, new StockMove({
-          tenant_id: tenantId,
-          product_id: item.productId,
-          type: StockMoveType.SALE,
-          quantity: -item.quantity, // Negative for egress
-          cost_at_time: prod.cost_usd, // Egress registers at cost_usd
-          source_type: 'SALE',
-          source_id: sale.id,
-          warehouse_location_id: warehouseLocationId || null,
-          justification: justification || null,
-          created_by_user_id: userId,
-        }));
+          if (physicalToUse > 0) {
+            await manager.save(StockMove, new StockMove({
+              tenant_id: tenantId,
+              product_id: item.productId,
+              type: StockMoveType.SALE,
+              quantity: -physicalToUse,
+              cost_at_time: prod.cost_usd,
+              source_type: 'SALE',
+              source_id: sale.id,
+              warehouse_location_id: warehouseLocationId || null,
+              justification: undefined,
+              created_by_user_id: userId,
+            }));
+          }
+
+          // Para la porción vendida bajo demanda por receta, se descuentan directamente los componentes hijos
+          if (dynamicToAssemble > 0) {
+            const comps = componentsByParent.get(item.productId) || [];
+            for (const comp of comps) {
+              const unitsToDeduct = Number(comp.quantity) * dynamicToAssemble;
+              const childRemanent = itemStockRemanents.get(comp.child_product_id) ?? 0;
+              const justification = childRemanent < 0 ? dto.negativeStockJustification?.trim() : undefined;
+              const childCost = Number(comp.unit_cost_at_definition || (comp as any).child_product?.cost_usd || 0);
+
+              await manager.save(StockMove, new StockMove({
+                tenant_id: tenantId,
+                product_id: comp.child_product_id,
+                type: StockMoveType.SALE,
+                quantity: -unitsToDeduct,
+                cost_at_time: childCost,
+                source_type: 'SALE',
+                source_id: sale.id,
+                warehouse_location_id: warehouseLocationId || null,
+                justification: justification || `Consumo por venta de combo '${prod.name}' (${dynamicToAssemble} un)`,
+                created_by_user_id: userId,
+              }));
+            }
+          }
+        } else {
+          // Producto simple estándar
+          const finalRemanent = itemStockRemanents.get(item.productId)!;
+          const justification = finalRemanent < 0 ? dto.negativeStockJustification?.trim() : undefined;
+
+          await manager.save(StockMove, new StockMove({
+            tenant_id: tenantId,
+            product_id: item.productId,
+            type: StockMoveType.SALE,
+            quantity: -item.quantity, // Negative for egress
+            cost_at_time: prod.cost_usd, // Egress registers at cost_usd
+            source_type: 'SALE',
+            source_id: sale.id,
+            warehouse_location_id: warehouseLocationId || null,
+            justification: justification || null,
+            created_by_user_id: userId,
+          }));
+        }
       }
 
       // If document type is DELIVERY_NOTE, record it in CommercialDocument so it reflects in Notas de Entrega

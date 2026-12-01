@@ -26,9 +26,12 @@ export class SetProductComponentsUseCase {
       return [];
     }
 
-    // 3. Validar unicidad y evitar autoreferencias
+    // 3. Validar unicidad, cantidades válidas y evitar autoreferencias
     const childIds = new Set<string>();
     for (const comp of dto.components) {
+      if (!comp.quantity || Number(comp.quantity) <= 0) {
+        throw new BadRequestException('La cantidad de cada componente debe ser mayor a 0.');
+      }
       if (comp.childProductId === parentProductId) {
         throw new BadRequestException('Un producto compuesto no puede tenerse a sí mismo como componente.');
       }

@@ -79,7 +79,14 @@ export class Product {
 
   current_stock?: number;
   global_stock?: number;
+  theoretical_stock?: number;
   warehouse_stocks?: {
+    warehouse_id: string;
+    warehouse_name: string;
+    branch_name?: string;
+    stock: number;
+  }[];
+  theoretical_warehouse_stocks?: {
     warehouse_id: string;
     warehouse_name: string;
     branch_name?: string;
