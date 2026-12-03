@@ -26,6 +26,9 @@ export class PurchaseReceptionNote {
   @Column({ name: 'ndr_number', type: 'varchar', length: 100, nullable: true })
   ndr_number?: string;
 
+  @Column({ name: 'supplier_invoice_number', type: 'varchar', length: 100, nullable: true })
+  supplier_invoice_number?: string;
+
   @Column({ name: 'warehouse_name', type: 'varchar', length: 255, default: 'Almacén Principal' })
   warehouse_name!: string;
 
