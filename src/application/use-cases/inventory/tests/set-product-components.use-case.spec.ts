@@ -71,6 +71,23 @@ describe('SetProductComponentsUseCase (TDD)', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
+  it('debe arrojar BadRequestException si la cantidad del componente es menor o igual a 0', async () => {
+    const parent = new Product({ id: parentId, tenant_id: tenantId, name: 'Bulto Harina' });
+    mockProductRepo.findById.mockResolvedValue(parent);
+
+    await expect(
+      useCase.execute(tenantId, parentId, {
+        components: [{ childProductId: childId1, quantity: 0 }],
+      })
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      useCase.execute(tenantId, parentId, {
+        components: [{ childProductId: childId1, quantity: -2 }],
+      })
+    ).rejects.toThrow(BadRequestException);
+  });
+
   it('debe arrojar BadRequestException si un componente hijo ya es de tipo COMPOUND (evita anidación infinita)', async () => {
     const parent = new Product({ id: parentId, tenant_id: tenantId, name: 'Combo Mega' });
     const childCompound = new Product({ id: childId1, tenant_id: tenantId, name: 'Otro Bulto', product_type: 'COMPOUND' });

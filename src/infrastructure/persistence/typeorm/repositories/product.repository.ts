@@ -8,6 +8,7 @@ import { WarehouseLocation } from '../../../../domain/entities/warehouse-locatio
 import { Branch } from '../../../../domain/entities/branch.entity';
 import { User } from '../../../../domain/entities/user.entity';
 import { Category } from '../../../../domain/entities/category.entity';
+import { ProductComponent } from '../../../../domain/entities/product-component.entity';
 import { BACKEND_SYSTEM_CONSTANTS } from '../../../../domain/constants/domain.constants';
 import { BaseTenantRepository } from './base-tenant.repository';
 
@@ -124,11 +125,11 @@ export class ProductRepository extends BaseTenantRepository<Product> {
       .andWhere('product.deleted_at IS NULL');
 
     if (filters.sku) {
-      query.andWhere('product.sku = :sku', { sku: filters.sku.trim() });
+      query.andWhere('product.sku ILIKE :sku', { sku: `%${filters.sku.trim()}%` });
     }
 
     if (filters.name) {
-      query.andWhere('product.name ILIKE :name', { name: `%${filters.name.trim()}%` });
+      query.andWhere('(product.name ILIKE :name OR product.sku ILIKE :name)', { name: `%${filters.name.trim()}%` });
     }
 
     query.groupBy(
@@ -174,8 +175,118 @@ export class ProductRepository extends BaseTenantRepository<Product> {
       }
     }
 
+    // Calcular stock teórico para productos compuestos (COMPOUND)
+    const compoundProducts = rawResults.filter(r => (r.product_type || '').toUpperCase() === 'COMPOUND');
+    const theoreticalStockMap = new Map<string, number>();
+    const compoundWarehouseStockMap = new Map<string, { warehouse_id: string; warehouse_name: string; branch_name?: string; stock: number }[]>();
+
+    if (compoundProducts.length > 0) {
+      const parentIds = compoundProducts.map(cp => cp.id);
+      try {
+        const components = await this.productRepository.manager
+          .createQueryBuilder(ProductComponent, 'pc')
+          .select('pc.parent_product_id', 'parentId')
+          .addSelect('pc.child_product_id', 'childId')
+          .addSelect('pc.quantity', 'quantity')
+          .where('pc.tenant_id = :tenantId', { tenantId: this.tenantId })
+          .andWhere('pc.parent_product_id IN (:...parentIds)', { parentIds })
+          .getRawMany();
+
+        if (components.length > 0) {
+          const childIds = Array.from(new Set(components.map(c => c.childId)));
+          
+          // Obtener stock de los productos hijos por almacén
+          const childStockWhQuery = this.productRepository.manager
+            .createQueryBuilder(StockMove, 'move')
+            .innerJoin(WarehouseLocation, 'wh', 'wh.id = move.warehouse_location_id')
+            .leftJoin(Branch, 'branch', 'branch.default_warehouse_id = wh.id AND branch.tenant_id = :tenantId', { tenantId: this.tenantId })
+            .select('move.product_id', 'productId')
+            .addSelect('move.warehouse_location_id', 'warehouseId')
+            .addSelect('wh.name', 'warehouseName')
+            .addSelect('branch.name', 'branchName')
+            .addSelect('SUM(move.quantity)', 'stock')
+            .where('move.tenant_id = :tenantId', { tenantId: this.tenantId })
+            .andWhere('move.product_id IN (:...childIds)', { childIds })
+            .groupBy('move.product_id, move.warehouse_location_id, wh.name, branch.name');
+
+          if (filters.warehouseId) {
+            childStockWhQuery.andWhere('move.warehouse_location_id = :warehouseId', { warehouseId: filters.warehouseId });
+          }
+
+          const childWhStocksRaw = await childStockWhQuery.getRawMany();
+
+          // childWhMap: childId -> Map(warehouseId -> { stock, warehouseName, branchName })
+          const childWhMap = new Map<string, Map<string, { stock: number; warehouseName: string; branchName?: string }>>();
+          const allWhInfo = new Map<string, { name: string; branchName?: string }>();
+
+          for (const item of childWhStocksRaw) {
+            if (!childWhMap.has(item.productId)) {
+              childWhMap.set(item.productId, new Map());
+            }
+            const parsedStock = parseInt(item.stock, 10) || 0;
+            childWhMap.get(item.productId)!.set(item.warehouseId, {
+              stock: parsedStock,
+              warehouseName: item.warehouseName,
+              branchName: item.branchName || undefined,
+            });
+            allWhInfo.set(item.warehouseId, {
+              name: item.warehouseName,
+              branchName: item.branchName || undefined,
+            });
+          }
+
+          // Agrupar componentes por padre y calcular el mínimo cociente por almacén y global
+          const compByParent = new Map<string, { childId: string; quantity: number }[]>();
+          for (const c of components) {
+            if (!compByParent.has(c.parentId)) compByParent.set(c.parentId, []);
+            compByParent.get(c.parentId)!.push({
+              childId: c.childId,
+              quantity: parseFloat(c.quantity) || 1,
+            });
+          }
+
+          for (const [parentId, comps] of compByParent.entries()) {
+            const whStocksForParent: { warehouse_id: string; warehouse_name: string; branch_name?: string; stock: number }[] = [];
+            let totalCombosAcrossWarehouses = 0;
+
+            for (const [whId, whMeta] of allWhInfo.entries()) {
+              let minCombosInWh = Infinity;
+              for (const comp of comps) {
+                const childStock = childWhMap.get(comp.childId)?.get(whId)?.stock || 0;
+                const reqQty = Number(comp.quantity);
+                if (reqQty <= 0) continue;
+                const possible = Math.floor(childStock / reqQty);
+                if (possible < minCombosInWh) {
+                  minCombosInWh = possible;
+                }
+              }
+              const whPossibleCombos = minCombosInWh === Infinity ? 0 : Math.max(0, minCombosInWh);
+              if (whPossibleCombos > 0) {
+                whStocksForParent.push({
+                  warehouse_id: whId,
+                  warehouse_name: whMeta.name,
+                  branch_name: whMeta.branchName,
+                  stock: whPossibleCombos,
+                });
+                totalCombosAcrossWarehouses += whPossibleCombos;
+              }
+            }
+
+            compoundWarehouseStockMap.set(parentId, whStocksForParent);
+            theoreticalStockMap.set(parentId, totalCombosAcrossWarehouses);
+          }
+        }
+      } catch (err) {
+        // En caso de tabla no migrada en algún entorno de prueba
+      }
+    }
+
     return rawResults.map(r => {
+      const isCompound = (r.product_type || '').toUpperCase() === 'COMPOUND';
       const pWhStocks = warehouseStockMap.get(r.id) || [];
+      const physicalStock = parseInt(r.current_stock, 10) || 0;
+      const theoreticalStock = isCompound ? (theoreticalStockMap.get(r.id) ?? 0) : physicalStock;
+      const theoreticalWarehouseStocks = isCompound ? (compoundWarehouseStockMap.get(r.id) || []) : pWhStocks;
       const globalStock = pWhStocks.reduce((sum, item) => sum + item.stock, 0);
 
       return new Product({
@@ -202,17 +313,71 @@ export class ProductRepository extends BaseTenantRepository<Product> {
         category_id: r.category_id,
         variations: r.variations,
         advanced_fields: r.advanced_fields,
-        current_stock: parseInt(r.current_stock, 10),
+        current_stock: physicalStock,
         global_stock: globalStock,
         warehouse_stocks: pWhStocks,
+        theoretical_stock: theoreticalStock,
+        theoretical_warehouse_stocks: theoreticalWarehouseStocks,
         created_at: new Date(r.created_at),
         updated_at: new Date(r.updated_at),
       });
     });
   }
 
+  async getPhysicalStockForWarehouse(productId: string, warehouseId: string, tenantId?: string): Promise<number> {
+    const targetTenantId = tenantId || this.tenantId;
+    const result = await this.productRepository.manager
+      .createQueryBuilder(StockMove, 'move')
+      .select('COALESCE(SUM(move.quantity), 0)', 'stock')
+      .where('move.product_id = :productId', { productId })
+      .andWhere('move.warehouse_location_id = :warehouseId', { warehouseId })
+      .andWhere('move.tenant_id = :tenantId', { tenantId: targetTenantId })
+      .getRawOne();
+
+    return parseInt(result?.stock || '0', 10);
+  }
+
   async getStockForWarehouse(productId: string, warehouseId: string, tenantId?: string): Promise<number> {
     const targetTenantId = tenantId || this.tenantId;
+
+    // Verificar si el producto es de tipo COMPOUND (inventario teórico)
+    const product = await this.productRepository.findOne({
+      where: { id: productId, tenant_id: targetTenantId },
+    });
+
+    if (product && (product.product_type || '').toUpperCase() === 'COMPOUND') {
+      const components = await this.productRepository.manager
+        .createQueryBuilder(ProductComponent, 'pc')
+        .select('pc.child_product_id', 'childId')
+        .addSelect('pc.quantity', 'quantity')
+        .where('pc.tenant_id = :tenantId', { tenantId: targetTenantId })
+        .andWhere('pc.parent_product_id = :productId', { productId })
+        .getRawMany();
+
+      if (components.length === 0) return 0;
+
+      let minPossibleCombos = Infinity;
+      for (const comp of components) {
+        const childStockResult = await this.productRepository.manager
+          .createQueryBuilder(StockMove, 'move')
+          .select('COALESCE(SUM(move.quantity), 0)', 'stock')
+          .where('move.product_id = :childId', { childId: comp.childId })
+          .andWhere('(move.warehouse_location_id = :warehouseId OR move.warehouse_location_id IS NULL)', { warehouseId })
+          .andWhere('move.tenant_id = :tenantId', { tenantId: targetTenantId })
+          .getRawOne();
+
+        const childStock = parseInt(childStockResult?.stock || '0', 10);
+        const reqQty = Number(comp.quantity);
+        if (reqQty <= 0) continue;
+        const possible = Math.floor(childStock / reqQty);
+        if (possible < minPossibleCombos) {
+          minPossibleCombos = possible;
+        }
+      }
+
+      return minPossibleCombos === Infinity ? 0 : Math.max(0, minPossibleCombos);
+    }
+
     const result = await this.productRepository.manager
       .createQueryBuilder(StockMove, 'move')
       .select('COALESCE(SUM(move.quantity), 0)', 'stock')
