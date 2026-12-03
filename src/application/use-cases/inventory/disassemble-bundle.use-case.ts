@@ -44,11 +44,11 @@ export class DisassembleBundleUseCase {
     await queryRunner.startTransaction();
 
     try {
-      // 3.1 Calcular stock actual del bulto en el almacén especificado
-      const currentBundleStock = await this.productRepo.getStockForWarehouse(parentProductId, dto.warehouseId, tenantId);
-      if (currentBundleStock < dto.bundlesToDisassemble) {
+      // 3.1 Validar stock físico real armado del bulto en el almacén especificado
+      const currentPhysicalBundleStock = await this.productRepo.getPhysicalStockForWarehouse(parentProductId, dto.warehouseId, tenantId);
+      if (currentPhysicalBundleStock < dto.bundlesToDisassemble) {
         throw new BadRequestException(
-          `Stock insuficiente en el almacén. Tienes ${currentBundleStock} bulto(s) disponible(s) e intentas desarmar ${dto.bundlesToDisassemble}.`
+          `No puedes desarmar ${dto.bundlesToDisassemble} bulto(s). Solo hay ${currentPhysicalBundleStock} bulto(s) armado(s) físicamente en este almacén.`
         );
       }
 
