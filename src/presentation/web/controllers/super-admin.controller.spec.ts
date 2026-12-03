@@ -540,6 +540,78 @@ describe('SuperAdminController - SaaS Plans CRUD (Unit & Integration Tests)', ()
       expect(updatedTenant.plan_is_active).toBe(true);
       expect(new Date(updatedTenant.trial_expires_at).toISOString().split('T')[0]).toBe('2026-11-30');
     });
+
+    it('Debe permitir habilitar/deshabilitar show_binance_rate y show_cop_rate desde Super Admin al actualizar un tenant (TK-07)', async () => {
+      const validUuid = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11';
+      const mockTenant = {
+        id: validUuid,
+        company_name: 'Demo Company',
+        tax_id: 'J-31456982-1',
+        plan_type: 'COMERCIAL_PRO',
+        is_active: true,
+        plan_is_active: true,
+        trial_expires_at: new Date('2026-12-31'),
+        settings: {
+          baseCurrency: 'USD',
+          showBinanceRate: false,
+          showCopRate: false,
+        },
+      };
+
+      let updatedTenant: any = null;
+      const mockTenantRepo = {
+        findOne: jest.fn().mockResolvedValue(mockTenant),
+        save: jest.fn().mockImplementation(async (t) => {
+          updatedTenant = t;
+          return t;
+        }),
+      };
+
+      mockDataSource.getRepository = jest.fn().mockImplementation((entity) => {
+        if (entity.name === 'Tenant') return mockTenantRepo;
+        if (entity.name === 'User') return { findOne: jest.fn().mockResolvedValue(null), save: jest.fn() };
+        return mockPlanRepository;
+      });
+
+      const res = await controller.updateTenant(validUuid, {
+        show_binance_rate: true,
+        show_cop_rate: true,
+      });
+
+      expect(res.message).toBe(BACKEND_SYSTEM_CONSTANTS.MESSAGES.TENANT_UPDATED);
+      expect(updatedTenant.settings.showBinanceRate).toBe(true);
+      expect(updatedTenant.settings.showCopRate).toBe(true);
+      expect(updatedTenant.settings.baseCurrency).toBe('USD');
+    });
+
+    it('Debe exponer show_binance_rate y show_cop_rate en listTenants (TK-07)', async () => {
+      const mockTenant = {
+        id: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+        company_name: 'Frontera Corp',
+        tax_id: 'J-31456982-1',
+        plan_type: 'COMERCIAL_PRO',
+        is_active: true,
+        plan_is_active: true,
+        trial_expires_at: new Date('2026-12-31'),
+        created_at: new Date('2026-01-01'),
+        settings: {
+          showBinanceRate: true,
+          showCopRate: true,
+        },
+      };
+
+      mockDataSource.getRepository = jest.fn().mockImplementation((entity) => {
+        if (entity.name === 'Tenant') return { find: jest.fn().mockResolvedValue([mockTenant]) };
+        if (entity.name === 'User') return { count: jest.fn().mockResolvedValue(1), findOne: jest.fn().mockResolvedValue(null) };
+        if (entity.name === 'Product') return { count: jest.fn().mockResolvedValue(10) };
+        return mockPlanRepository;
+      });
+
+      const list = await controller.listTenants();
+      expect(list).toHaveLength(1);
+      expect(list[0].show_binance_rate).toBe(true);
+      expect(list[0].show_cop_rate).toBe(true);
+    });
   });
 });
 

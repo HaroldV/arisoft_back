@@ -66,9 +66,11 @@ export class UpdateCompanyProfileUseCase {
     if (dto.logo_url !== undefined) tenant.logo_url = dto.logo_url;
     if (dto.receipt_footer !== undefined) tenant.receipt_footer = dto.receipt_footer;
     if (dto.settings !== undefined) {
+      // showBinanceRate y showCopRate son controlados exclusivamente desde Super Admin (TK-07)
+      const { showBinanceRate: _ignoredBinance, showCopRate: _ignoredCop, ...allowedTenantSettings } = dto.settings as Record<string, unknown>;
       tenant.settings = {
-        ...tenant.settings,
-        ...dto.settings,
+        ...(tenant.settings || {}),
+        ...allowedTenantSettings,
       };
     }
 
