@@ -135,6 +135,8 @@ export class SuperAdminController {
         owner_name: ownerUser?.full_name || tenant.settings?.owner_name || '',
         owner_is_active: ownerUser ? ownerUser.is_active : true,
         owner_failed_attempts: ownerUser ? ownerUser.failed_login_attempts : 0,
+        bulk_upload_completed: Boolean(tenant.settings?.bulk_upload_completed),
+        bulk_upload_allowed: Boolean(tenant.settings?.bulk_upload_allowed),
         show_binance_rate: Boolean(tenant.settings?.showBinanceRate),
         show_cop_rate: Boolean(tenant.settings?.showCopRate),
       });
@@ -365,6 +367,8 @@ export class SuperAdminController {
       enabled_permissions: enabled_permissions || tenant.settings?.enabled_permissions,
       owner_email: owner_email ? owner_email.toLowerCase().trim() : tenant.settings?.owner_email,
       owner_name: owner_name || tenant.settings?.owner_name,
+      bulk_upload_allowed: body.bulk_upload_allowed !== undefined ? Boolean(body.bulk_upload_allowed) : tenant.settings?.bulk_upload_allowed,
+      bulk_upload_completed: body.bulk_upload_completed !== undefined ? Boolean(body.bulk_upload_completed) : tenant.settings?.bulk_upload_completed,
       showBinanceRate: body.show_binance_rate !== undefined ? Boolean(body.show_binance_rate) : Boolean(tenant.settings?.showBinanceRate),
       showCopRate: body.show_cop_rate !== undefined ? Boolean(body.show_cop_rate) : Boolean(tenant.settings?.showCopRate),
     };
