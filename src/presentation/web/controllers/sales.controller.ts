@@ -137,7 +137,12 @@ export class SalesController {
       role: req.user.role,
       permissions: req.user.permissions || [],
     };
-    return this.createSaleUseCase.execute(tenantId, user, dto);
+    try {
+      return await this.createSaleUseCase.execute(tenantId, user, dto);
+    } catch (err: any) {
+      console.error('❌ Error in SalesController.createSale:', err);
+      throw err;
+    }
   }
 
   @Post('notes')

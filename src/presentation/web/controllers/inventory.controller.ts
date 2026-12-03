@@ -11,9 +11,11 @@ import { UpdateProductDto } from '../../../application/use-cases/inventory/updat
 import { RegisterPurchaseDto } from '../../../application/use-cases/inventory/register-purchase.dto';
 import { SetProductComponentsUseCase } from '../../../application/use-cases/inventory/set-product-components.use-case';
 import { DisassembleBundleUseCase } from '../../../application/use-cases/inventory/disassemble-bundle.use-case';
+import { AssembleBundleUseCase } from '../../../application/use-cases/inventory/assemble-bundle.use-case';
 import { GetParentBundlesUseCase } from '../../../application/use-cases/inventory/get-parent-bundles.use-case';
 import { SetProductComponentsDto } from '../../../application/use-cases/inventory/dto/set-product-components.dto';
 import { DisassembleBundleDto } from '../../../application/use-cases/inventory/dto/disassemble-bundle.dto';
+import { AssembleBundleDto } from '../../../application/use-cases/inventory/dto/assemble-bundle.dto';
 import { ProductComponentRepository } from '../../../infrastructure/persistence/typeorm/repositories/product-component.repository';
 import { ProductRepository } from '../../../infrastructure/persistence/typeorm/repositories/product.repository';
 import { PurchaseInvoiceRepository } from '../../../infrastructure/persistence/typeorm/repositories/purchase-invoice.repository';
@@ -46,6 +48,7 @@ export class InventoryController {
     private readonly createStockAdjustmentUseCase: CreateStockAdjustmentUseCase,
     private readonly setProductComponentsUseCase: SetProductComponentsUseCase,
     private readonly disassembleBundleUseCase: DisassembleBundleUseCase,
+    private readonly assembleBundleUseCase: AssembleBundleUseCase,
     private readonly getParentBundlesUseCase: GetParentBundlesUseCase,
     private readonly productComponentRepo: ProductComponentRepository,
     private readonly productRepo: ProductRepository,
@@ -356,6 +359,25 @@ export class InventoryController {
       throw new BadRequestException('tenant_id must be a valid UUID');
     }
     return this.setProductComponentsUseCase.execute(effectiveTenantId, id, dto);
+  }
+
+  @Post('products/:id/assemble')
+  @RequireAnyModule(AppModule.INVENTORY, AppModule.POS)
+  @RequiredPermissions('inventory:write')
+  @ApiOperation({ summary: 'Assemble / produce a bundle from its child components in a warehouse' })
+  @ApiHeader({ name: 'x-tenant-id', required: true, description: 'Tenant Identifier' })
+  async assembleBundle(
+    @Param('id') id: string,
+    @Headers('x-tenant-id') tenantId: string,
+    @Req() req: any,
+    @Body() dto: AssembleBundleDto,
+  ) {
+    const effectiveTenantId = req.user?.tenant_id || tenantId;
+    if (!effectiveTenantId || !isUUID(effectiveTenantId)) {
+      throw new BadRequestException('tenant_id must be a valid UUID');
+    }
+    const userId = req.user?.sub || req.user?.userId || req.user?.id;
+    return this.assembleBundleUseCase.execute(effectiveTenantId, userId, id, dto);
   }
 
   @Post('products/:id/disassemble')

@@ -179,7 +179,7 @@ describe('CreatePurchaseReceptionUseCase', () => {
 
     const result = await useCase.execute('tenant-1', 'user-1', 'Juan Pérez', {
       orderId: 'order-uuid-100',
-      ndrNumber: 'NDR-99881',
+      supplierInvoiceNumber: "FAC-TEST-001", ndrNumber: 'NDR-99881',
       warehouseName: 'Almacén Principal',
       items: [
         {
@@ -230,7 +230,7 @@ describe('CreatePurchaseReceptionUseCase', () => {
 
     await useCase.execute('tenant-1', 'user-1', 'Juan Pérez', {
       orderId: 'order-uuid-200',
-      ndrNumber: 'NDR-PARCIAL-1',
+      supplierInvoiceNumber: "FAC-TEST-001", ndrNumber: 'NDR-PARCIAL-1',
       warehouseName: 'Almacén Principal',
       items: [
         {
@@ -270,6 +270,7 @@ describe('CreatePurchaseReceptionUseCase', () => {
       supplierId: '1a2f0404-fe26-48ad-a1ea-40e02c3bcfdf',
       supplierName: 'Nestlé Venezuela, S.A.',
       supplierRif: 'J-00000004-4',
+      supplierInvoiceNumber: "FAC-TEST-001",
       ndrNumber: '44002382',
       warehouseName: 'Almacén Principal',
       paymentTerm: 'CONTADO',
@@ -327,6 +328,7 @@ describe('CreatePurchaseReceptionUseCase', () => {
       supplierName: 'Distribuidora Polar C.A.',
       supplierRif: 'J-00041372-9',
       warehouseName: 'Almacén Principal',
+      supplierInvoiceNumber: 'FAC-POLAR-9922',
       paymentTerm: 'CONTADO',
       currency: 'USD',
       isNational: true,
