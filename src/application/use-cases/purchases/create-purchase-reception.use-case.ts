@@ -180,6 +180,7 @@ export class CreatePurchaseReceptionUseCase {
         supplier_name: order.supplier_name || dto.supplierName || 'Proveedor General',
         supplier_rif: order.supplier_rif || dto.supplierRif,
         ndr_number: dto.ndrNumber,
+        supplier_invoice_number: effectiveInvoiceNumber,
         warehouse_name: dto.warehouseName || 'Almacén Principal',
         payment_term: order.payment_term || dto.paymentTerm || 'CONTADO',
         currency: order.currency || dto.currency || 'USD',

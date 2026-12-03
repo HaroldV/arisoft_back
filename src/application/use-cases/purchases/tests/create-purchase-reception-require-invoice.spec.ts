@@ -110,6 +110,7 @@ describe('CreatePurchaseReceptionUseCase - Enforce Invoice Registration (TK-06)'
     });
 
     expect(result).toBeDefined();
+    expect(result.supplier_invoice_number).toBe('FAC-PROV-7890');
     expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
   });
 });
