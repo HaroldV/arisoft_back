@@ -258,6 +258,15 @@ export const BACKEND_SYSTEM_CONSTANTS = {
     USER_NOT_FOUND: 'Usuario no encontrado.',
     INSUFFICIENT_STOCK: (productName: string, available: number, requested: number) =>
       `Stock insuficiente para el producto ${productName}. Disponible: ${available}, solicitado: ${requested}.`,
+    INSUFFICIENT_COMPOUND_COMPONENT_STOCK: (
+      comboName: string,
+      componentName: string,
+      available: number,
+      required: number,
+    ) => {
+      const missing = Math.max(0, required - available);
+      return `No se puede vender ${comboName}: faltan ${missing} unid. de ${componentName} (disponible: ${available}, requerido: ${required}).`;
+    },
     INSUFFICIENT_PERMISSIONS: (required: string) =>
       `Permisos insuficientes. Se requiere: ${required}.`,
     INSUFFICIENT_PERMISSIONS_ANY: (required: string) =>

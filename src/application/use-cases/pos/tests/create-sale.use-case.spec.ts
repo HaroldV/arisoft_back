@@ -367,5 +367,121 @@ describe('CreateSaleUseCase', () => {
     expect(existingQuotation.total_bs).toBe(1200); // 30 * 40
     expect(existingQuotation.notes).toContain('Facturada vía Venta Comercial');
   });
+
+  it('should successfully sell a COMPOUND product dynamically by deducting inventory from its child components when physical bundle stock is 0', async () => {
+    const compoundProductId = 'compound-prod-1';
+    const child1Id = 'child-prod-1';
+    const child2Id = 'child-prod-2';
+
+    const dto = {
+      items: [{ productId: compoundProductId, quantity: 2 }], // Vendemos 2 combos dinámicos
+    };
+
+    const tenant = Object.assign(new Tenant(), { id: tenantId, settings: { allow_negative_stock: false } });
+    tenantRepo.findById.mockResolvedValue(tenant);
+
+    const compoundProd = new Product({
+      id: compoundProductId,
+      name: 'Combo Desayuno',
+      price_usd: 15,
+      cost_usd: 10,
+      product_type: 'COMPOUND',
+    } as any);
+
+    const childProd1 = new Product({ id: child1Id, name: 'Harina PAN 1kg', price_usd: 1.5, cost_usd: 1.0, product_type: 'SIMPLE' } as any);
+    const childProd2 = new Product({ id: child2Id, name: 'Café 500g', price_usd: 3.0, cost_usd: 2.0, product_type: 'SIMPLE' } as any);
+
+    productRepo.findByIds.mockResolvedValue([compoundProd]);
+
+    const components = [
+      { id: 'c1', tenant_id: tenantId, parent_product_id: compoundProductId, child_product_id: child1Id, quantity: 2, unit_cost_at_definition: 1.0, child_product: childProd1 },
+      { id: 'c2', tenant_id: tenantId, parent_product_id: compoundProductId, child_product_id: child2Id, quantity: 1, unit_cost_at_definition: 2.0, child_product: childProd2 },
+    ];
+    const mockComponentRepo = {
+      find: jest.fn().mockResolvedValue(components),
+      createQueryBuilder: jest.fn().mockReturnValue({
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue(components),
+      }),
+    };
+    mockDataSource.getRepository = jest.fn().mockReturnValue(mockComponentRepo);
+
+    // Stock: El combo tiene 0 unidades armadas previamente, pero los hijos tienen stock de sobra
+    const stockMap = new Map<string, number>();
+    stockMap.set(compoundProductId, 0);
+    stockMap.set(child1Id, 10);
+    stockMap.set(child2Id, 5);
+    stockMoveRepo.getCurrentStocks.mockResolvedValue(stockMap);
+
+    const result = await useCase.execute(tenantId, { id: userId, role: 'CASHIER', permissions: [] }, dto);
+
+    expect(result.message).toBe('Sale registered successfully');
+    expect(result.totalAmountUsd).toBe(30);
+
+    const savedStockMoves = mockManager.save.mock.calls
+      .filter((call: any[]) => call[0]?.name === 'StockMove' || (call[1]?.quantity < 0 && call[1]?.product_id))
+      .map((call: any[]) => call[1]);
+
+    // Verificar que se descontaron los componentes hijos: 2 combos * 2 = -4 de child1, 2 combos * 1 = -2 de child2
+    const child1Move = savedStockMoves.find((m: any) => m.product_id === child1Id);
+    const child2Move = savedStockMoves.find((m: any) => m.product_id === child2Id);
+
+    expect(child1Move).toBeDefined();
+    expect(child1Move.quantity).toBe(-4);
+    expect(child2Move).toBeDefined();
+    expect(child2Move.quantity).toBe(-2);
+  });
+
+  it('should throw BadRequestException if a COMPOUND product components lack sufficient stock', async () => {
+    const compoundProductId = 'compound-prod-1';
+    const child1Id = 'child-prod-1';
+
+    const dto = {
+      items: [{ productId: compoundProductId, quantity: 5 }],
+    };
+
+    const tenant = Object.assign(new Tenant(), { id: tenantId, settings: { allow_negative_stock: false } });
+    tenantRepo.findById.mockResolvedValue(tenant);
+
+    const compoundProd = new Product({
+      id: compoundProductId,
+      name: 'Combo Harina x2',
+      price_usd: 5,
+      cost_usd: 3,
+      product_type: 'COMPOUND',
+    } as any);
+
+    const childProd = new Product({ id: child1Id, name: 'Harina PAN', price_usd: 1.5, cost_usd: 1.0, product_type: 'SIMPLE' } as any);
+
+    productRepo.findByIds.mockResolvedValue([compoundProd]);
+
+    const components = [
+      { id: 'c1', tenant_id: tenantId, parent_product_id: compoundProductId, child_product_id: child1Id, quantity: 2, unit_cost_at_definition: 1.0, child_product: childProd },
+    ];
+    const mockComponentRepo = {
+      find: jest.fn().mockResolvedValue(components),
+      createQueryBuilder: jest.fn().mockReturnValue({
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue(components),
+      }),
+    };
+    mockDataSource.getRepository = jest.fn().mockReturnValue(mockComponentRepo);
+
+    // Stock: 0 combos armados, y solo 4 unidades del hijo (para 5 combos se requerían 10 unidades)
+    const stockMap = new Map<string, number>();
+    stockMap.set(compoundProductId, 0);
+    stockMap.set(child1Id, 4);
+    stockMoveRepo.getCurrentStocks.mockResolvedValue(stockMap);
+
+    await expect(
+      useCase.execute(tenantId, { id: userId, role: 'CASHIER', permissions: [] }, dto),
+    ).rejects.toThrow(
+      'No se puede vender Combo Harina x2: faltan 6 unid. de Harina PAN (disponible: 4, requerido: 10).',
+    );
+  });
 });
 
