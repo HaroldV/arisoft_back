@@ -161,5 +161,37 @@ describe('Company Profile Use Cases', () => {
 
       await expect(updateUseCase.execute(tenantId, 'OWNER', dto)).rejects.toThrow(BadRequestException);
     });
+
+    it('should preserve Super Admin controlled rate flags (showBinanceRate, showCopRate) and ignore tenant overrides', async () => {
+      const existingTenant = new Tenant({
+        id: tenantId,
+        company_name: 'Original Name',
+        tax_id: 'J-11111111-1',
+        settings: {
+          baseCurrency: 'USD',
+          showBinanceRate: true,
+          showCopRate: false,
+        },
+      });
+
+      mockTenantRepo.findOne.mockResolvedValue(existingTenant);
+
+      const dto = {
+        settings: {
+          baseCurrency: 'VES',
+          currencyMode: 'BCV_USD',
+          showBinanceRate: false,
+          showCopRate: true,
+        },
+      };
+
+      await updateUseCase.execute(tenantId, 'OWNER', dto);
+
+      expect(existingTenant.settings.baseCurrency).toBe('VES');
+      expect(existingTenant.settings.currencyMode).toBe('BCV_USD');
+      expect(existingTenant.settings.showBinanceRate).toBe(true);
+      expect(existingTenant.settings.showCopRate).toBe(false);
+      expect(mockTenantRepo.save).toHaveBeenCalledWith(existingTenant);
+    });
   });
 });

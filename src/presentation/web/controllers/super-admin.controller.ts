@@ -137,6 +137,8 @@ export class SuperAdminController {
         owner_failed_attempts: ownerUser ? ownerUser.failed_login_attempts : 0,
         bulk_upload_completed: Boolean(tenant.settings?.bulk_upload_completed),
         bulk_upload_allowed: Boolean(tenant.settings?.bulk_upload_allowed),
+        show_binance_rate: Boolean(tenant.settings?.showBinanceRate),
+        show_cop_rate: Boolean(tenant.settings?.showCopRate),
       });
     }
 
@@ -226,7 +228,9 @@ export class SuperAdminController {
         enabled_modules: enabled_modules || defaultPlanModules,
         enabled_permissions: enabled_permissions || defaultPlanPermissions,
         owner_email: cleanEmail,
-        owner_name: owner_name || BACKEND_SYSTEM_CONSTANTS.DEFAULT_OWNER_NAME
+        owner_name: owner_name || BACKEND_SYSTEM_CONSTANTS.DEFAULT_OWNER_NAME,
+        showBinanceRate: Boolean(body.show_binance_rate),
+        showCopRate: Boolean(body.show_cop_rate),
       };
 
       const savedTenant = await manager.save(Tenant, tenant);
@@ -365,6 +369,8 @@ export class SuperAdminController {
       owner_name: owner_name || tenant.settings?.owner_name,
       bulk_upload_allowed: body.bulk_upload_allowed !== undefined ? Boolean(body.bulk_upload_allowed) : tenant.settings?.bulk_upload_allowed,
       bulk_upload_completed: body.bulk_upload_completed !== undefined ? Boolean(body.bulk_upload_completed) : tenant.settings?.bulk_upload_completed,
+      showBinanceRate: body.show_binance_rate !== undefined ? Boolean(body.show_binance_rate) : Boolean(tenant.settings?.showBinanceRate),
+      showCopRate: body.show_cop_rate !== undefined ? Boolean(body.show_cop_rate) : Boolean(tenant.settings?.showCopRate),
     };
 
     await this.dataSource.getRepository(Tenant).save(tenant);
@@ -540,6 +546,7 @@ export class SuperAdminController {
     const usdRate = body?.usd_rate !== undefined ? Number(body.usd_rate) : (body?.rate !== undefined ? Number(body.rate) : undefined);
     const eurRate = body?.eur_rate !== undefined ? Number(body.eur_rate) : undefined;
     const binanceRate = body?.binance_rate !== undefined ? Number(body.binance_rate) : undefined;
+    const copRate = body?.cop_rate !== undefined ? Number(body.cop_rate) : undefined;
     const valueDate = body?.value_date;
     const note = body?.note;
 
@@ -552,17 +559,21 @@ export class SuperAdminController {
     if (binanceRate !== undefined && (isNaN(binanceRate) || binanceRate <= 0)) {
       throw new BadRequestException('La tasa Binance P2P debe ser un número positivo mayor a cero (ej. 1013.50)');
     }
+    if (copRate !== undefined && (isNaN(copRate) || copRate <= 0)) {
+      throw new BadRequestException('La tasa Peso Colombiano (COP) debe ser un número positivo mayor a cero (ej. 3240.00)');
+    }
 
-    const saved = await this.exchangeRateService.setManualMasterRate({ usdRate, eurRate, binanceRate }, valueDate, note);
+    const saved = await this.exchangeRateService.setManualMasterRate({ usdRate, eurRate, binanceRate, copRate }, valueDate, note);
     return {
       rates: saved,
       USD: saved.USD,
       EUR: saved.EUR,
       BINANCE: saved.BINANCE,
+      COP: saved.COP,
       source: saved.source,
       updated_at: saved.updated_at,
       value_date: saved.value_date,
-      message: `Tasas Maestras actualizadas manualmente: USD Bs. ${saved.USD.rate.toFixed(2)} | EUR Bs. ${saved.EUR.rate.toFixed(2)}${saved.BINANCE ? ` | Binance Bs. ${saved.BINANCE.rate.toFixed(2)}` : ''}`,
+      message: `Tasas Maestras actualizadas manualmente: USD Bs. ${saved.USD.rate.toFixed(2)} | EUR Bs. ${saved.EUR.rate.toFixed(2)}${saved.BINANCE ? ` | Binance Bs. ${saved.BINANCE.rate.toFixed(2)}` : ''}${saved.COP ? ` | COP COL$ ${saved.COP.rate.toFixed(2)}` : ''}`,
     };
   }
 
