@@ -6,6 +6,7 @@ import { DeleteProductUseCase } from '../../../../application/use-cases/inventor
 import { ProductRepository } from '../../../../infrastructure/persistence/typeorm/repositories/product.repository';
 import { PurchaseInvoiceRepository } from '../../../../infrastructure/persistence/typeorm/repositories/purchase-invoice.repository';
 import { NotFoundException } from '@nestjs/common';
+import { ANY_MODULES_KEY, AppModule } from '../../../../infrastructure/auth/decorators/modules.decorator';
 
 describe('InventoryController', () => {
   let controller: InventoryController;
@@ -86,6 +87,11 @@ describe('InventoryController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it('should allow INVENTORY, POS and SALES modules on GET /inventory/products', () => {
+    const modules = Reflect.getMetadata(ANY_MODULES_KEY, InventoryController.prototype.getProducts);
+    expect(modules).toEqual(expect.arrayContaining([AppModule.INVENTORY, AppModule.POS, AppModule.SALES]));
   });
 
   it('should call findProductsWithStock when getting products', async () => {

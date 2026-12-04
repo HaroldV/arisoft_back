@@ -168,4 +168,30 @@ describe('LoginUseCase', () => {
 
     expect(response.user.must_change_password).toBe(true);
   });
+
+  it('should expose role_name from custom role when user has role_id', async () => {
+    const customRoleUser = new User({
+      ...mockUser,
+      role: UserRole.CASHIER,
+      role_id: 'role-cotizadores-1',
+    });
+    const roleRepository = (useCase as unknown as { roleRepository: jest.Mocked<RoleRepository> }).roleRepository;
+    roleRepository.findById.mockResolvedValue({
+      id: 'role-cotizadores-1',
+      name: 'Cotizadores',
+      allowed_permissions: ['sales:quotations'],
+    } as any);
+    userRepository.findByEmail.mockResolvedValue(customRoleUser);
+    authService.comparePassword.mockResolvedValue(true);
+    authService.generateAccessToken.mockResolvedValue('access-token');
+    authService.generateRefreshToken.mockResolvedValue('refresh-token');
+
+    const response = await useCase.execute({
+      email: 'test@example.com',
+      password: 'correct_password',
+    });
+
+    expect(response.user.role_name).toBe('Cotizadores');
+    expect(response.user.permissions).toEqual(['sales:quotations']);
+  });
 });

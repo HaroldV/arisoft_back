@@ -6,7 +6,7 @@ import { Repository } from 'typeorm';
 import { WarehouseLocation, LocationType } from '../../../domain/entities/warehouse-location.entity';
 import { JwtAuthGuard } from '../../../infrastructure/auth/guards/jwt-auth.guard';
 import { ModulesGuard } from '../../../infrastructure/auth/guards/modules.guard';
-import { RequiredModules, AppModule } from '../../../infrastructure/auth/decorators/modules.decorator';
+import { RequiredModules, RequireAnyModule, AppModule } from '../../../infrastructure/auth/decorators/modules.decorator';
 
 export class CreateWarehouseLocationDto {
   @IsNotEmpty()
@@ -31,7 +31,6 @@ export class CreateWarehouseLocationDto {
 @ApiBearerAuth()
 @Controller('inventory/warehouse-locations')
 @UseGuards(JwtAuthGuard, ModulesGuard)
-@RequiredModules(AppModule.INVENTORY)
 export class WarehouseLocationsController {
   constructor(
     @InjectRepository(WarehouseLocation)
@@ -39,6 +38,7 @@ export class WarehouseLocationsController {
   ) {}
 
   @Post()
+  @RequiredModules(AppModule.INVENTORY)
   @ApiOperation({ summary: 'Create new warehouse location or sub-location' })
   @ApiHeader({ name: 'x-tenant-id', required: true })
   async create(
@@ -72,6 +72,7 @@ export class WarehouseLocationsController {
   }
 
   @Get()
+  @RequireAnyModule(AppModule.INVENTORY, AppModule.POS, AppModule.SALES)
   @ApiOperation({ summary: 'Get all warehouse locations for the tenant' })
   @ApiHeader({ name: 'x-tenant-id', required: true })
   async findAll(
@@ -86,6 +87,7 @@ export class WarehouseLocationsController {
   }
 
   @Get('tree')
+  @RequiredModules(AppModule.INVENTORY)
   @ApiOperation({ summary: 'Get all warehouse locations in hierarchical tree' })
   @ApiHeader({ name: 'x-tenant-id', required: true })
   async getTree(
@@ -123,6 +125,7 @@ export class WarehouseLocationsController {
   }
 
   @Delete(':id')
+  @RequiredModules(AppModule.INVENTORY)
   @ApiOperation({ summary: 'Delete warehouse location' })
   @ApiHeader({ name: 'x-tenant-id', required: true })
   async delete(

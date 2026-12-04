@@ -80,10 +80,12 @@ export class EmployeeLoginUseCase {
 
     // 7. Resolver permisos del usuario (rol asignado + permisos explícitos)
     let rolePermissions: string[] = [];
+    let roleName: string | undefined;
     if (user.role_id) {
       const role = await this.roleRepository.findById(user.role_id);
       if (role) {
         rolePermissions = role.allowed_permissions || [];
+        roleName = role.name;
       }
     }
 
@@ -160,6 +162,7 @@ export class EmployeeLoginUseCase {
     return {
       user: {
         ...userWithoutPassword,
+        role_name: roleName,
         tenant_status: isTenantActive ? 'ACTIVE' : 'SUSPENDED',
         plan_is_active: isPlanActive,
         enabled_modules: enabledModules,

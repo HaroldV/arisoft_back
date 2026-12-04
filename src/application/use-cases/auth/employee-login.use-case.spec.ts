@@ -189,4 +189,34 @@ describe('EmployeeLoginUseCase', () => {
       }),
     ).rejects.toThrow('Tu cuenta se encuentra inactiva o desactivada por exceder intentos fallidos.');
   });
+
+  it('should expose role_name when employee has a custom role assigned', async () => {
+    const cotizadorUser = new User({
+      ...mockEmployeeUser,
+      role: UserRole.CASHIER,
+      role_id: 'role-cotizadores-id',
+      allowed_permissions: [],
+    });
+    tenantRepository.findByTaxId.mockResolvedValue({
+      ...mockTenant,
+      settings: { enabled_modules: ['POS', 'SALES', 'INVENTORY'] },
+    } as unknown as Tenant);
+    userRepository.findByUsernameAndTenant.mockResolvedValue(cotizadorUser);
+    authService.comparePassword.mockResolvedValue(true);
+    roleRepository.findById.mockResolvedValue({
+      id: 'role-cotizadores-id',
+      name: 'Cotizadores',
+      allowed_permissions: ['sales:quotations'],
+    } as any);
+
+    const result = await useCase.execute({
+      taxId: 'J-12345678-0',
+      username: 'cajero1',
+      password: 'password123',
+    });
+
+    expect(result.user.role_name).toBe('Cotizadores');
+    expect(result.user.permissions).toEqual(['sales:quotations']);
+    expect(result.user.enabled_modules).toEqual(['SALES']);
+  });
 });
