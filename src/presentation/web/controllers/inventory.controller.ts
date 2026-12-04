@@ -150,7 +150,7 @@ export class InventoryController {
   }
 
   @Get('products')
-  @RequireAnyModule(AppModule.INVENTORY, AppModule.POS)
+  @RequireAnyModule(AppModule.INVENTORY, AppModule.POS, AppModule.SALES)
   @ApiOperation({ summary: 'Get products of the tenant with dynamic stocks balance' })
   @ApiHeader({ name: 'x-tenant-id', required: false, description: 'Tenant Identifier' })
   @ApiQuery({ name: 'sku', required: false, description: 'Filtrar por SKU exacto' })

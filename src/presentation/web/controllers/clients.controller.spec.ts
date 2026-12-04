@@ -2,6 +2,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ClientsController } from './clients.controller';
 import { ClientRepository } from '../../../infrastructure/persistence/typeorm/repositories/client.repository';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ANY_MODULES_KEY, MODULES_KEY, AppModule } from '../../../infrastructure/auth/decorators/modules.decorator';
+import { ANY_PERMISSIONS_KEY, PERMISSIONS_KEY } from '../../../infrastructure/auth/decorators/permissions.decorator';
 
 describe('ClientsController (Unit & Integration Tests)', () => {
   let controller: ClientsController;
@@ -33,6 +35,25 @@ describe('ClientsController (Unit & Integration Tests)', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it('should allow POS and SALES modules with sales/pos/client permissions on GET and POST /clients', () => {
+    for (const handler of [ClientsController.prototype.findAll, ClientsController.prototype.create]) {
+      const modules = Reflect.getMetadata(ANY_MODULES_KEY, handler);
+      const permissions = Reflect.getMetadata(ANY_PERMISSIONS_KEY, handler);
+      expect(modules).toEqual(expect.arrayContaining([AppModule.POS, AppModule.SALES]));
+      expect(permissions).toEqual(
+        expect.arrayContaining(['clients:manage', 'pos:create', 'sales:quotations', 'sales:orders', 'sales:deliveries']),
+      );
+    }
+  });
+
+  it('should keep PUT and DELETE /clients restricted strictly to POS and clients:manage', () => {
+    for (const handler of [ClientsController.prototype.update, ClientsController.prototype.delete]) {
+      expect(Reflect.getMetadata(MODULES_KEY, handler)).toEqual([AppModule.POS]);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual(['clients:manage']);
+      expect(Reflect.getMetadata(ANY_PERMISSIONS_KEY, handler)).toBeUndefined();
+    }
   });
 
   describe('GET /clients', () => {

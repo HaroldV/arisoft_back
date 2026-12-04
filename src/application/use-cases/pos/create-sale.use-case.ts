@@ -522,7 +522,6 @@ export class CreateSaleUseCase {
       if (dto.quotationId) {
         const quotation = await manager.findOne(CommercialDocument, {
           where: { id: dto.quotationId, tenant_id: tenantId },
-          relations: ['items'],
         });
 
         if (quotation) {

@@ -135,7 +135,35 @@ describe('RefreshTokenUseCase', () => {
     expect(result.access_token).toBe('new-access-token');
     expect(result.refresh_token).toBe('new-refresh-token');
     expect(result.user.id).toBe(mockUser.id);
+    expect(result.user.permissions).toEqual(
+      expect.arrayContaining(['sales:invoicing', 'sales:quotations', 'inventory:stock', 'banks:accounts', 'accounts:receivables']),
+    );
     expect(refreshTokenRepository.delete).toHaveBeenCalledWith(mockToken.id);
     expect(refreshTokenRepository.save).toHaveBeenCalled();
+  });
+
+  it('should expose role_name when refreshing token for user with custom role', async () => {
+    const customRoleUser = new User({
+      ...mockUser,
+      role: UserRole.CASHIER,
+      role_id: 'role-cotizadores-1',
+    });
+    const roleRepository = (useCase as unknown as { roleRepository: jest.Mocked<RoleRepository> }).roleRepository;
+    roleRepository.findById.mockResolvedValue({
+      id: 'role-cotizadores-1',
+      name: 'Cotizadores',
+      allowed_permissions: ['sales:quotations'],
+    } as any);
+    authService.verifyToken.mockResolvedValue({ sub: 'user-1' });
+    refreshTokenRepository.findByHash.mockResolvedValue(mockToken);
+    userRepository.findById.mockResolvedValue(customRoleUser);
+    authService.generateAccessToken.mockResolvedValue('new-access-token');
+    authService.generateRefreshToken.mockResolvedValue('new-refresh-token');
+    refreshTokenRepository.delete.mockResolvedValue(undefined);
+    refreshTokenRepository.save.mockResolvedValue({} as any);
+
+    const result = await useCase.execute('valid_raw_token');
+
+    expect(result.user.role_name).toBe('Cotizadores');
   });
 });

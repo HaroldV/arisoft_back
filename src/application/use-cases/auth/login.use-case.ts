@@ -73,10 +73,12 @@ export class LoginUseCase {
 
     // Resolve user's resolved permissions for the session (custom roles + overrides + tenant settings)
     let rolePermissions: string[] = [];
+    let roleName: string | undefined;
     if (user.role_id) {
       const role = await this.roleRepository.findById(user.role_id);
       if (role) {
         rolePermissions = role.allowed_permissions || [];
+        roleName = role.name;
       }
     }
 
@@ -176,6 +178,7 @@ export class LoginUseCase {
     return {
       user: {
         ...userWithoutPassword,
+        role_name: roleName,
         tenant_status: isTenantActive ? 'ACTIVE' : 'SUSPENDED',
         plan_is_active: isPlanActive,
         enabled_modules: enabledModules,

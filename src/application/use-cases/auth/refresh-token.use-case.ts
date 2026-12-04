@@ -65,23 +65,33 @@ export class RefreshTokenUseCase {
 
     // Resolve user's resolved permissions for the session (custom roles + overrides)
     let rolePermissions: string[] = [];
+    let roleName: string | undefined;
     if (user.role_id) {
       const role = await this.roleRepository.findById(user.role_id);
       if (role) {
         rolePermissions = role.allowed_permissions || [];
+        roleName = role.name;
       }
     }
 
-    const resolvedPermissions = user.role === UserRole.OWNER
-      ? [
-          'pos:create', 'pos:discount', 'pos:refund', 'clients:manage',
-          'inventory:view', 'inventory:write', 'inventory:adjust', 'purchases:register', 'providers:manage',
-          'banks:view', 'banks:write', 'banks:transfer',
-          'users:manage', 'fiscal:manage', 'company:manage'
-        ]
+    const defaultOwnerPermissions = [
+      'pos:create', 'pos:discount', 'pos:refund', 'sales:invoicing', 'sales:quotations', 'sales:orders', 'sales:deliveries', 'clients:manage', 'pos:shifts',
+      'purchases:orders', 'purchases:receptions', 'purchases:new', 'purchases:invoices', 'providers:manage',
+      'inventory:create', 'inventory:stock', 'inventory:bulk_prices', 'inventory:valuation', 'inventory:warehouse', 'inventory:categories', 'inventory:moves',
+      'banks:accounts', 'accounts:receivables', 'accounts:payables', 'accounts:history',
+      'reports:view',
+      'company:manage', 'fiscal:manage', 'users:manage',
+    ];
+
+    const resolvedPermissions = user.role === UserRole.SUPER_ADMIN
+      ? defaultOwnerPermissions
       : (user.allowed_permissions && user.allowed_permissions.length > 0)
         ? user.allowed_permissions
-        : rolePermissions;
+        : user.role === UserRole.OWNER
+          ? (tenant?.settings?.enabled_permissions && Array.isArray(tenant.settings.enabled_permissions)
+            ? tenant.settings.enabled_permissions
+            : defaultOwnerPermissions)
+          : rolePermissions;
 
     // Resolve enabled modules dynamically from resolved permissions
     const permissionToModuleMap: Record<string, string> = {
@@ -150,7 +160,9 @@ export class RefreshTokenUseCase {
     return {
       user: {
         ...userWithoutPassword,
+        role_name: roleName,
         enabled_modules: enabledModules,
+        permissions: resolvedPermissions,
         trial_days_left: trialDaysLeft,
       },
       access_token: newAccessToken,

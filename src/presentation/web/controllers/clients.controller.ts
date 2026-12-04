@@ -5,9 +5,9 @@ import { ClientRepository } from '../../../infrastructure/persistence/typeorm/re
 import { Client } from '../../../domain/entities/client.entity';
 import { JwtAuthGuard } from '../../../infrastructure/auth/guards/jwt-auth.guard';
 import { ModulesGuard } from '../../../infrastructure/auth/guards/modules.guard';
-import { RequiredModules, AppModule } from '../../../infrastructure/auth/decorators/modules.decorator';
+import { RequiredModules, RequireAnyModule, AppModule } from '../../../infrastructure/auth/decorators/modules.decorator';
 import { PermissionsGuard } from '../../../infrastructure/auth/guards/permissions.guard';
-import { RequiredPermissions } from '../../../infrastructure/auth/decorators/permissions.decorator';
+import { RequiredPermissions, RequireAnyPermissions } from '../../../infrastructure/auth/decorators/permissions.decorator';
 
 export class CreateClientDto {
   @IsNotEmpty()
@@ -85,8 +85,8 @@ export class ClientsController {
   constructor(private readonly clientRepo: ClientRepository) {}
 
   @Post()
-  @RequiredModules(AppModule.POS)
-  @RequiredPermissions('clients:manage')
+  @RequireAnyModule(AppModule.POS, AppModule.SALES)
+  @RequireAnyPermissions('clients:manage', 'pos:create', 'sales:quotations', 'sales:orders', 'sales:deliveries')
   @ApiOperation({ summary: 'Create a new client' })
   @ApiHeader({ name: 'x-tenant-id', required: true })
   async create(
@@ -117,8 +117,8 @@ export class ClientsController {
   }
 
   @Get()
-  @RequiredModules(AppModule.POS)
-  @RequiredPermissions('clients:manage')
+  @RequireAnyModule(AppModule.POS, AppModule.SALES)
+  @RequireAnyPermissions('clients:manage', 'pos:create', 'sales:quotations', 'sales:orders', 'sales:deliveries')
   @ApiOperation({ summary: 'Get all clients' })
   @ApiHeader({ name: 'x-tenant-id', required: true })
   async findAll(

@@ -359,6 +359,10 @@ describe('CreateSaleUseCase', () => {
     const result = await useCase.execute(tenantId, { id: userId, role: 'OWNER', permissions: [] }, dto);
 
     expect(result.totalAmountUsd).toBe(30);
+    expect(mockManager.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'CommercialDocument' }),
+      { where: { id: quotationId, tenant_id: tenantId } },
+    );
     expect(mockManager.delete).toHaveBeenCalledWith(expect.anything(), { document_id: quotationId });
 
     // Verify quotation was updated and saved with CONVERTED status
