@@ -69,6 +69,27 @@ export class AccountsController {
     return { kpis, items };
   }
 
+  @Get('receivables/:id/items')
+  @RequiredModules(AppModule.BANKS)
+  @RequiredPermissions('banks:view')
+  @ApiOperation({ summary: 'Get sold line items associated with a Cuenta por Cobrar (CxC)' })
+  @ApiHeader({ name: 'x-tenant-id', required: false })
+  async getReceivableItems(
+    @Headers('x-tenant-id') headerTenantId: string,
+    @Param('id') id: string,
+    @Req() req: any,
+  ) {
+    const tenantId = this.extractTenantId(headerTenantId, req);
+    if (!id || !isUUID(id)) {
+      throw new BadRequestException('Receivable account ID must be a valid UUID');
+    }
+    const result = await this.receivableRepo.findReceivableDetailItems(id, tenantId);
+    if (!result) {
+      throw new NotFoundException(`La Cuenta por Cobrar con ID ${id} no existe`);
+    }
+    return result;
+  }
+
   @Post('receivables')
   @RequiredModules(AppModule.BANKS)
   @RequiredPermissions('banks:write')
@@ -87,6 +108,8 @@ export class AccountsController {
     const acc = new AccountReceivable();
     acc.tenant_id = tenantId;
     acc.client_name = dto.entity_name;
+    acc.reference_document_id = (dto as any).reference_document_id || undefined;
+    acc.reference_document_number = (dto as any).reference_document_number || undefined;
     acc.reference_date = dto.reference_date || new Date().toISOString().split('T')[0];
     acc.notes = dto.notes;
     acc.previous_balance = prev;
