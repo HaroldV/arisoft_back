@@ -1,4 +1,5 @@
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn } from 'typeorm';
+import { PaymentTermEnum, SaleStatusEnum } from '../constants/domain.constants';
 
 @Entity('sales')
 export class Sale {
@@ -17,7 +18,7 @@ export class Sale {
   @Column({ type: 'numeric', precision: 12, scale: 4 })
   exchange_rate_applied: number;
 
-  @Column({ default: 'PAID' })
+  @Column({ default: SaleStatusEnum.PAID })
   status: string;
 
   @Column({ type: 'uuid', nullable: true })
@@ -31,6 +32,15 @@ export class Sale {
 
   @Column({ name: 'payment_method', type: 'varchar', nullable: true })
   payment_method?: string;
+
+  @Column({ type: 'varchar', length: 50, nullable: true, default: PaymentTermEnum.CONTADO })
+  payment_term?: string;
+
+  @Column({ type: 'integer', nullable: true, default: 0 })
+  credit_days?: number;
+
+  @Column({ type: 'date', nullable: true })
+  due_date?: string | null;
 
   @Column({ type: 'uuid', nullable: true })
   shift_id?: string;

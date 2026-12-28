@@ -38,10 +38,20 @@ export enum CashShiftStatusEnum {
 
 export enum SaleStatusEnum {
   PAID = 'PAID',
+  CREDIT = 'CREDIT',
   CANCELLED = 'CANCELLED',
   DRAFT = 'DRAFT',
   ANULADA = 'ANULADA',
   AJUSTADA = 'AJUSTADA',
+}
+
+export enum PaymentTermEnum {
+  CONTADO = 'CONTADO',
+  CREDITO_7 = 'CREDITO_7',
+  CREDITO_15 = 'CREDITO_15',
+  CREDITO_30 = 'CREDITO_30',
+  CREDITO_60 = 'CREDITO_60',
+  CREDITO_CUSTOM = 'CREDITO_CUSTOM',
 }
 
 export enum FiscalNoteStatusEnum {

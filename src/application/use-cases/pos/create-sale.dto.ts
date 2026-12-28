@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsArray, ValidateNested, IsUUID, IsNumber, Min, IsString } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsArray, ValidateNested, IsUUID, IsNumber, Min, Max, IsString } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -226,5 +226,28 @@ export class CreateSaleDto {
   @IsOptional()
   @IsString()
   freightDestination?: string;
+
+  @ApiProperty({
+    description: 'Condición de pago de la venta (CONTADO, CREDITO_7, CREDITO_15, CREDITO_30, CREDITO_60, CREDITO_CUSTOM)',
+    example: 'CREDITO_15',
+    default: 'CONTADO',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  paymentTerm?: string;
+
+  @ApiProperty({
+    description: 'Número de días de crédito otorgados al cliente (requiere cliente asociado y genera Cuenta por Cobrar automática)',
+    example: 15,
+    minimum: 0,
+    maximum: 365,
+    required: false,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(365)
+  creditDays?: number;
 }
 
