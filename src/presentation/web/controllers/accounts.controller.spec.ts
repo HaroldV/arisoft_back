@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AccountsController } from './accounts.controller';
 import { AccountReceivableRepository } from '../../../infrastructure/persistence/typeorm/repositories/account-receivable.repository';
 import { AccountPayableRepository } from '../../../infrastructure/persistence/typeorm/repositories/account-payable.repository';
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 describe('AccountsController (Unit & Integration Tests)', () => {
   let controller: AccountsController;
@@ -19,6 +19,24 @@ describe('AccountsController (Unit & Integration Tests)', () => {
       getPendingSummary: jest.fn().mockResolvedValue({ count: 2, total_balance_due: 150.0 }),
       save: jest.fn((item) => Promise.resolve({ id: 'r-new', ...item })),
       findByIdAndTenant: jest.fn().mockResolvedValue({ id: 'r-1', total_debt_usd: 100, total_paid_usd: 0, status: 'PENDING' }),
+      findReceivableDetailItems: jest.fn().mockResolvedValue({
+        account_id: 'f6937abf-a719-4e48-86eb-2c7135b845a0',
+        source_type: 'SALE',
+        reference_document_id: 'c0eebc99-9c0b-4ef8-bb6d-6bb9bd380a33',
+        reference_document_number: 'FAC-0001',
+        items: [
+          {
+            id: 'si-1',
+            product_id: 'p-1',
+            product_name: 'Harina PAN 1kg',
+            sku: 'HAR-001',
+            quantity: 3,
+            unit_price_usd: 1.5,
+            tax_usd: 0,
+            net_total: 4.5,
+          },
+        ],
+      }),
     };
 
     mockPayableRepo = {
@@ -77,6 +95,28 @@ describe('AccountsController (Unit & Integration Tests)', () => {
         kpis: { totalDebtUSD: 100 },
         items: [{ id: 'r-1', client_name: 'Cliente A' }],
       });
+    });
+  });
+
+  describe('GET /accounts/receivables/:id/items', () => {
+    const validAccountId = 'f6937abf-a719-4e48-86eb-2c7135b845a0';
+
+    it('should return sold line items for a CxC account', async () => {
+      const res = await controller.getReceivableItems(validTenantId, validAccountId, mockReq);
+      expect(mockReceivableRepo.findReceivableDetailItems).toHaveBeenCalledWith(validAccountId, validTenantId);
+      expect(res.source_type).toBe('SALE');
+      expect(res.items).toHaveLength(1);
+      expect(res.items[0].product_name).toBe('Harina PAN 1kg');
+      expect(res.items[0].net_total).toBe(4.5);
+    });
+
+    it('should throw BadRequestException if account id is not a valid UUID', async () => {
+      await expect(controller.getReceivableItems(validTenantId, 'not-a-uuid', mockReq)).rejects.toThrow(BadRequestException);
+    });
+
+    it('should throw NotFoundException if account does not exist for tenant', async () => {
+      mockReceivableRepo.findReceivableDetailItems.mockResolvedValueOnce(null);
+      await expect(controller.getReceivableItems(validTenantId, validAccountId, mockReq)).rejects.toThrow(NotFoundException);
     });
   });
 
