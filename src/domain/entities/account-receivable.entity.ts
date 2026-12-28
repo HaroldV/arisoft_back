@@ -27,6 +27,12 @@ export class AccountReceivable {
   @Column({ type: 'varchar', length: 100, nullable: true })
   reference_date?: string;
 
+  @Column({ type: 'integer', nullable: true, default: 0 })
+  credit_days?: number;
+
+  @Column({ type: 'date', nullable: true })
+  due_date?: string | null;
+
   @Column({ type: 'text', nullable: true })
   notes?: string;
 

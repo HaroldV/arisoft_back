@@ -9,7 +9,7 @@ import { Product } from '../../../../domain/entities/product.entity';
 import { Client } from '../../../../domain/entities/client.entity';
 import { StockMove, StockMoveType } from '../../../../domain/entities/stock-move.entity';
 import { SalesFiscalNote } from '../../../../domain/entities/sales-fiscal-note.entity';
-import { BACKEND_SYSTEM_CONSTANTS, FiscalNoteStatusEnum, SaleStatusEnum, FINANCIAL_CONSTANTS } from '../../../../domain/constants/domain.constants';
+import { BACKEND_SYSTEM_CONSTANTS, FiscalNoteStatusEnum, SaleStatusEnum, FINANCIAL_CONSTANTS, PaymentTermEnum } from '../../../../domain/constants/domain.constants';
 import { BaseTenantRepository } from './base-tenant.repository';
 
 @Injectable({ scope: Scope.REQUEST })
@@ -51,6 +51,9 @@ export class SaleRepository extends BaseTenantRepository<Sale> {
         'sale.invoice_number AS invoice_number',
         'sale.control_number AS control_number',
         'sale.payment_method AS payment_method',
+        'sale.payment_term AS payment_term',
+        'sale.credit_days AS credit_days',
+        'sale.due_date AS due_date',
         'sale.created_at AS created_at',
         'user.id AS user_id',
         'user.full_name AS cashier_name',
@@ -84,6 +87,11 @@ export class SaleRepository extends BaseTenantRepository<Sale> {
         invoice_number: r.invoice_number || null,
         control_number: r.control_number || null,
         payment_method: r.payment_method || null,
+        payment_term: r.payment_term || PaymentTermEnum.CONTADO,
+        credit_days: r.credit_days ? Number(r.credit_days) : 0,
+        due_date: r.due_date
+          ? (r.due_date instanceof Date ? r.due_date.toISOString().split('T')[0] : String(r.due_date).split('T')[0])
+          : null,
         created_at: r.created_at,
         credit_notes: r.credit_notes || null,
         debit_notes: r.debit_notes || null,
@@ -179,6 +187,11 @@ export class SaleRepository extends BaseTenantRepository<Sale> {
       invoice_number: sale.invoice_number || null,
       control_number: sale.control_number || null,
       payment_method: sale.payment_method || null,
+      payment_term: sale.payment_term || PaymentTermEnum.CONTADO,
+      credit_days: sale.credit_days ? Number(sale.credit_days) : 0,
+      due_date: sale.due_date
+        ? ((sale.due_date as any) instanceof Date ? (sale.due_date as any).toISOString().split('T')[0] : String(sale.due_date).split('T')[0])
+        : null,
       created_at: sale.created_at,
       cashier: {
         id: sale.user_id,

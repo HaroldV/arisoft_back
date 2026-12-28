@@ -12,7 +12,16 @@ import { TenantFiscalRangeRepository } from '../../../infrastructure/persistence
 import { CashShiftRepository } from '../../../infrastructure/persistence/typeorm/repositories/cash-shift.repository';
 import { FiscalDocType } from '../../../domain/entities/tenant-fiscal-range.entity';
 import { UserRole } from '../../../domain/entities/user.entity';
-import { BACKEND_SYSTEM_CONSTANTS, PosDocumentTypeEnum, DeliveryTypeEnum, DELIVERY_TYPE_LABELS } from '../../../domain/constants/domain.constants';
+import {
+  BACKEND_SYSTEM_CONSTANTS,
+  PosDocumentTypeEnum,
+  DeliveryTypeEnum,
+  DELIVERY_TYPE_LABELS,
+  PaymentTermEnum,
+  SaleStatusEnum,
+  AccountStatusEnum,
+  FINANCIAL_CONSTANTS,
+} from '../../../domain/constants/domain.constants';
 import { CreateSaleDto } from './create-sale.dto';
 
 import { BankAccount } from '../../../domain/entities/bank-account.entity';
@@ -21,6 +30,8 @@ import { CommercialDocument, CommercialDocumentType, DocumentStatus } from '../.
 import { CommercialDocumentItem } from '../../../domain/entities/commercial-document-item.entity';
 import { Client } from '../../../domain/entities/client.entity';
 import { ProductComponent } from '../../../domain/entities/product-component.entity';
+import { AccountReceivable } from '../../../domain/entities/account-receivable.entity';
+import { AccountPayment, PaymentMethod } from '../../../domain/entities/account-payment.entity';
 
 @Injectable()
 export class CreateSaleUseCase {
@@ -34,12 +45,68 @@ export class CreateSaleUseCase {
     private readonly dataSource: DataSource,
   ) {}
 
+  private resolveAccountPaymentMethod(paymentMethod: string, currency: string): PaymentMethod {
+    const methodUpper = (paymentMethod || '').toUpperCase();
+    const isVes = (currency || '').toUpperCase() === 'VES' || methodUpper.includes('BS') || methodUpper.includes('VES');
+    const isCash = methodUpper.includes('CASH') || methodUpper.includes('EFECTIVO');
+
+    if (isVes) {
+      return isCash ? PaymentMethod.CASH_BS : PaymentMethod.DEBIT_BS;
+    }
+    return isCash ? PaymentMethod.CASH_USD : PaymentMethod.TRANSFER_USD;
+  }
+
+  private resolveCreditConfiguration(dto: CreateSaleDto): {
+    isCreditSale: boolean;
+    paymentTerm: string;
+    creditDays: number;
+    dueDate: string | null;
+  } {
+    const normalizedTerm = (dto.paymentTerm || PaymentTermEnum.CONTADO).trim().toUpperCase();
+    const termDaysMatch = normalizedTerm.match(/^CREDITO_(\d+)$/);
+    const daysFromTerm = termDaysMatch ? Number(termDaysMatch[1]) : 0;
+    const explicitDays = dto.creditDays !== undefined && dto.creditDays !== null ? Math.floor(Number(dto.creditDays)) : 0;
+    const isCreditSale = explicitDays > 0 || (normalizedTerm !== '' && normalizedTerm !== PaymentTermEnum.CONTADO);
+
+    if (!isCreditSale) {
+      return {
+        isCreditSale: false,
+        paymentTerm: PaymentTermEnum.CONTADO,
+        creditDays: 0,
+        dueDate: null,
+      };
+    }
+
+    const resolvedDays = explicitDays > 0 ? explicitDays : daysFromTerm;
+    if (resolvedDays < 1 || resolvedDays > 365) {
+      throw new BadRequestException('Debes indicar entre 1 y 365 días de crédito para registrar una venta a crédito.');
+    }
+
+    if (!dto.clientId) {
+      throw new BadRequestException('Las ventas a crédito requieren un cliente registrado para generar la Cuenta por Cobrar.');
+    }
+
+    const due = new Date();
+    due.setDate(due.getDate() + resolvedDays);
+    const dueDateStr = due.toISOString().split('T')[0];
+
+    return {
+      isCreditSale: true,
+      paymentTerm: `CREDITO_${resolvedDays}`,
+      creditDays: resolvedDays,
+      dueDate: dueDateStr,
+    };
+  }
+
   async execute(tenantId: string, user: { id: string; role?: string; permissions?: string[] }, dto: CreateSaleDto) {
     // 0. Validate active cashier shift (only enforced for CASHIER role)
     const activeShift = await this.cashShiftRepo.findActiveShift(user.id);
     if (user.role === UserRole.CASHIER && !activeShift) {
       throw new BadRequestException('Debes tener un turno de caja activo abierto para realizar una venta.');
     }
+
+    // 0.1 Resolve and validate credit term configuration (fail-fast)
+    const creditConfig = this.resolveCreditConfiguration(dto);
 
     // Validate discount authorization
     if (dto.discountPercent && dto.discountPercent > 0) {
@@ -262,17 +329,63 @@ export class CreateSaleUseCase {
       const branchId = activeShift?.branch_id || undefined;
       const warehouseLocationId = activeShift?.branch?.default_warehouse_id || undefined;
 
+      // Resolve client if provided (mandatory for credit sales)
+      let resolvedClient: Client | null = null;
+      if (dto.clientId) {
+        resolvedClient = await manager.findOne(Client, {
+          where: { id: dto.clientId, tenant_id: tenantId },
+        });
+        if (creditConfig.isCreditSale && !resolvedClient) {
+          throw new NotFoundException('El cliente seleccionado para la venta a crédito no existe.');
+        }
+      }
+
+      // Compute initial paid USD from any provided payment lines (supports 100% credit or partial down payment)
+      const initialPaidUsd = (dto.payments && dto.payments.length > 0)
+        ? Number(
+            dto.payments
+              .reduce((sum, payment) => {
+                const amtUsd = payment.currency === 'USD'
+                  ? Number(payment.amountOriginal || 0)
+                  : Number((Number(payment.amountOriginal || 0) / exchangeRate).toFixed(2));
+                return sum + amtUsd;
+              }, 0)
+              .toFixed(2),
+          )
+        : 0;
+
+      const creditBalanceDue = creditConfig.isCreditSale
+        ? Math.max(0, Number((totalAmountUsd - initialPaidUsd).toFixed(2)))
+        : 0;
+
+      if (creditConfig.isCreditSale && creditBalanceDue <= FINANCIAL_CONSTANTS.MIN_BALANCE_THRESHOLD) {
+        throw new BadRequestException(
+          'El abono inicial cubre o supera el total de la venta. Para registrar una venta a crédito debe quedar un saldo pendiente para Cuenta por Cobrar (CxC), o selecciona condición de Contado.',
+        );
+      }
+
+      const saleStatus = creditConfig.isCreditSale
+        ? SaleStatusEnum.CREDIT
+        : SaleStatusEnum.PAID;
+
+      const effectiveHeaderPaymentMethod = (dto.payments && dto.payments.length > 0)
+        ? dto.payments[0].paymentMethod
+        : (creditConfig.isCreditSale ? creditConfig.paymentTerm : (dto.paymentMethod || null));
+
       // Save sale header
       const sale = await manager.save(Sale, new Sale({
         tenant_id: tenantId,
         user_id: userId,
         total_amount_usd: totalAmountUsd,
         exchange_rate_applied: exchangeRate,
-        status: 'PAID',
+        status: saleStatus,
         client_id: dto.clientId || null,
         invoice_number: invoiceNumber,
         control_number: controlNumber,
-        payment_method: dto.paymentMethod || null,
+        payment_method: effectiveHeaderPaymentMethod,
+        payment_term: creditConfig.paymentTerm,
+        credit_days: creditConfig.creditDays,
+        due_date: creditConfig.dueDate,
         shift_id: activeShift?.id || null,
         branch_id: branchId || null,
       }));
@@ -323,8 +436,8 @@ export class CreateSaleUseCase {
             }
           }
         }
-      } else {
-        // Fallback for backward compatibility/single payment
+      } else if (!creditConfig.isCreditSale) {
+        // Fallback for backward compatibility/single cash payment (never used for credit sales with $0 down payment)
         const defaultMethod = dto.paymentMethod || 'CASH_USD';
         const defaultCurrency = defaultMethod.endsWith('VES') ? 'VES' : 'USD';
         const defaultAmtOrig = defaultCurrency === 'USD'
@@ -566,12 +679,65 @@ export class CreateSaleUseCase {
         }
       }
 
+      // Automatic Account Receivable (CxC) creation for credit sales with remaining balance
+      let accountReceivableId: string | null = null;
+      if (creditConfig.isCreditSale && creditBalanceDue > FINANCIAL_CONSTANTS.MIN_BALANCE_THRESHOLD && resolvedClient) {
+        const todayStr = new Date().toISOString().split('T')[0];
+        const appliedInitialPaidUsd = Number(Math.min(totalAmountUsd, initialPaidUsd).toFixed(2));
+
+        const receivable = new AccountReceivable();
+        receivable.tenant_id = tenantId;
+        receivable.client_id = resolvedClient.id;
+        receivable.client_name = resolvedClient.name;
+        receivable.reference_document_id = sale.id;
+        receivable.reference_document_number = sale.invoice_number;
+        receivable.reference_date = todayStr;
+        receivable.credit_days = creditConfig.creditDays;
+        receivable.due_date = creditConfig.dueDate;
+        receivable.previous_balance = 0;
+        receivable.period_amount = totalAmountUsd;
+        receivable.total_paid = appliedInitialPaidUsd;
+        receivable.balance_due = creditBalanceDue;
+        receivable.status = appliedInitialPaidUsd > FINANCIAL_CONSTANTS.MIN_BALANCE_THRESHOLD
+          ? AccountStatusEnum.PARTIAL
+          : AccountStatusEnum.PENDING;
+        receivable.notes = `Venta a Crédito (${creditConfig.creditDays} días) - Doc #${sale.invoice_number} - Vence: ${creditConfig.dueDate}`;
+        receivable.created_by_user_id = userId;
+
+        const savedReceivable = await manager.save(AccountReceivable, receivable);
+        accountReceivableId = savedReceivable.id;
+
+        if (dto.payments && dto.payments.length > 0) {
+          for (const payment of dto.payments) {
+            const amtUsd = payment.currency === 'USD'
+              ? Number(payment.amountOriginal || 0)
+              : Number((Number(payment.amountOriginal || 0) / exchangeRate).toFixed(2));
+            const accPayment = new AccountPayment();
+            accPayment.account_id = savedReceivable.id;
+            accPayment.payment_method = this.resolveAccountPaymentMethod(payment.paymentMethod, payment.currency);
+            accPayment.currency = (payment.currency || 'USD').slice(0, 5);
+            accPayment.amount = Number(payment.amountOriginal || 0);
+            accPayment.exchange_rate = exchangeRate;
+            accPayment.amount_usd = amtUsd;
+            accPayment.reference_number = (payment.transactionReference || payment.lastFourDigits || `ABONO-${sale.invoice_number}`).slice(0, 100);
+            accPayment.created_by_user_id = userId;
+            accPayment.paid_at = new Date();
+            await manager.save(AccountPayment, accPayment);
+          }
+        }
+      }
+
       return {
         message: 'Sale registered successfully',
         saleId: sale.id,
         invoiceNumber: sale.invoice_number,
         controlNumber: sale.control_number,
         totalAmountUsd,
+        isCreditSale: creditConfig.isCreditSale,
+        paymentTerm: creditConfig.paymentTerm,
+        creditDays: creditConfig.creditDays,
+        dueDate: creditConfig.dueDate,
+        accountReceivableId,
       };
     });
   }
