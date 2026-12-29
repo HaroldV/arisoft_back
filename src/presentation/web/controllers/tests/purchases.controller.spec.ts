@@ -1,3 +1,4 @@
+import { In } from 'typeorm';
 import { PurchasesController } from '../purchases.controller';
 import { CreatePurchaseOrderUseCase } from '../../../../application/use-cases/purchases/create-purchase-order.use-case';
 import { CreatePurchaseOrderDto } from '../../../../application/use-cases/purchases/create-purchase-order.dto';
@@ -7,11 +8,11 @@ describe('PurchasesController E2E / Integration Suite', () => {
   let orderRepository: any;
   let receptionRepository: any;
   let costHistoryRepository: any;
+  let productRepository: any;
   let createOrderUseCase: jest.Mocked<CreatePurchaseOrderUseCase>;
   let createReceptionUseCase: any;
   let cancelAndReplaceOrderUseCase: any;
   let cancelOrderUseCase: any;
-  let reverseReceptionUseCase: any;
   let bulkUpdatePricesUseCase: any;
 
   beforeEach(() => {
@@ -23,6 +24,9 @@ describe('PurchasesController E2E / Integration Suite', () => {
     };
     costHistoryRepository = {
       find: jest.fn(),
+    };
+    productRepository = {
+      find: jest.fn().mockResolvedValue([]),
     };
     createOrderUseCase = {
       execute: jest.fn(),
@@ -44,6 +48,7 @@ describe('PurchasesController E2E / Integration Suite', () => {
       orderRepository,
       receptionRepository,
       costHistoryRepository,
+      productRepository,
       createOrderUseCase,
       createReceptionUseCase,
       cancelAndReplaceOrderUseCase,
@@ -229,6 +234,125 @@ describe('PurchasesController E2E / Integration Suite', () => {
         receptionDto,
       );
       expect(result).toEqual(expectedResponse);
+    });
+  });
+
+  describe('GET /purchases/receptions - Product Metadata Enrichment for CxP Detail', () => {
+    it('should enrich reception items with product_name and sku scoped by tenant_id (including soft-deleted products)', async () => {
+      const mockReq = {
+        user: {
+          tenant_id: 'tenant-uuid-1',
+          sub: 'user-uuid-1',
+        },
+      };
+
+      receptionRepository.find.mockResolvedValue([
+        {
+          id: 'rec-1',
+          tenant_id: 'tenant-uuid-1',
+          reception_number: 'REC-0001',
+          supplier_name: 'Proveedor Demo',
+          items: [
+            {
+              id: 'item-1',
+              product_id: 'prod-1',
+              quantity_received: 5,
+              unit_cost_usd: 10,
+              net_total: 50,
+            },
+            {
+              id: 'item-2',
+              product_id: 'prod-missing',
+              quantity_received: 2,
+              unit_cost_usd: 4,
+              net_total: 8,
+            },
+          ],
+        },
+      ]);
+
+      productRepository.find.mockResolvedValue([
+        {
+          id: 'prod-1',
+          tenant_id: 'tenant-uuid-1',
+          name: 'Harina PAN 1Kg',
+          sku: 'HAR-001',
+          description: 'Harina de maíz precocida',
+        },
+      ]);
+
+      const result = await controller.getReceptions(mockReq);
+
+      expect(productRepository.find).toHaveBeenCalledWith({
+        select: ['id', 'name', 'sku'],
+        where: {
+          tenant_id: 'tenant-uuid-1',
+          id: In(['prod-1', 'prod-missing']),
+        },
+        withDeleted: true,
+      });
+      expect(result[0].items[0]).toMatchObject({
+        id: 'item-1',
+        product_id: 'prod-1',
+        product_name: 'Harina PAN 1Kg',
+        sku: 'HAR-001',
+      });
+      expect(result[0].items[1]).toMatchObject({
+        id: 'item-2',
+        product_id: 'prod-missing',
+      });
+      expect((result[0].items[1] as any).product_name).toBeUndefined();
+    });
+
+    it('should return empty array when tenantId is missing', async () => {
+      const result = await controller.getReceptions({ user: {} });
+      expect(result).toEqual([]);
+      expect(receptionRepository.find).not.toHaveBeenCalled();
+    });
+
+    it('should skip product lookup when receptions have no items', async () => {
+      receptionRepository.find.mockResolvedValue([
+        { id: 'rec-empty', tenant_id: 'tenant-uuid-1', items: [] },
+      ]);
+
+      const result = await controller.getReceptions({
+        user: { tenant_id: 'tenant-uuid-1' },
+      });
+
+      expect(result).toHaveLength(1);
+      expect(productRepository.find).not.toHaveBeenCalled();
+    });
+
+    it('should enrich GET /purchases/orders items and deduplicate product_ids', async () => {
+      orderRepository.find.mockResolvedValue([
+        {
+          id: 'po-1',
+          tenant_id: 'tenant-uuid-1',
+          order_number: 'OC-0001',
+          items: [
+            { id: 'oi-1', product_id: 'prod-1', quantity_ordered: 3 },
+            { id: 'oi-2', product_id: 'prod-1', quantity_ordered: 2 },
+          ],
+        },
+      ]);
+      productRepository.find.mockResolvedValue([
+        { id: 'prod-1', tenant_id: 'tenant-uuid-1', name: 'Aceite 1L', sku: 'ACE-01' },
+      ]);
+
+      const result = await controller.getOrders({
+        user: { tenant_id: 'tenant-uuid-1' },
+      });
+
+      expect(productRepository.find).toHaveBeenCalledWith({
+        select: ['id', 'name', 'sku'],
+        where: {
+          tenant_id: 'tenant-uuid-1',
+          id: In(['prod-1']),
+        },
+        withDeleted: true,
+      });
+      expect(result[0].items[0]).toMatchObject({ product_name: 'Aceite 1L', sku: 'ACE-01' });
+      expect(result[0].items[1]).toMatchObject({ product_name: 'Aceite 1L', sku: 'ACE-01' });
     });
   });
 });
