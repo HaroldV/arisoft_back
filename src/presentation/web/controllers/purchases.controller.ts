@@ -1,10 +1,11 @@
 import { Controller, Get, Post, Body, Req, UseGuards, Query, Param } from '@nestjs/common';
 import { JwtAuthGuard } from '../../../infrastructure/auth/guards/jwt-auth.guard';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { PurchaseOrder } from '../../../domain/entities/purchase-order.entity';
 import { PurchaseReceptionNote } from '../../../domain/entities/purchase-reception.entity';
 import { ProductCostHistory } from '../../../domain/entities/product-cost-history.entity';
+import { Product } from '../../../domain/entities/product.entity';
 import { CreatePurchaseOrderUseCase } from '../../../application/use-cases/purchases/create-purchase-order.use-case';
 import { CreatePurchaseOrderDto } from '../../../application/use-cases/purchases/create-purchase-order.dto';
 import { CreatePurchaseReceptionUseCase, CreatePurchaseReceptionDto } from '../../../application/use-cases/purchases/create-purchase-reception.use-case';
@@ -22,6 +23,8 @@ export class PurchasesController {
     private readonly receptionRepository: Repository<PurchaseReceptionNote>,
     @InjectRepository(ProductCostHistory)
     private readonly costHistoryRepository: Repository<ProductCostHistory>,
+    @InjectRepository(Product)
+    private readonly productRepository: Repository<Product>,
     private readonly createOrderUseCase: CreatePurchaseOrderUseCase,
     private readonly createReceptionUseCase: CreatePurchaseReceptionUseCase,
     private readonly cancelAndReplaceOrderUseCase: CancelAndReplacePurchaseOrderUseCase,
@@ -43,11 +46,12 @@ export class PurchasesController {
       if (!tenantId) {
         return [];
       }
-      return await this.orderRepository.find({
+      const orders = await this.orderRepository.find({
         where: { tenant_id: tenantId },
         relations: ['items'],
         order: { created_at: 'DESC' },
       });
+      return await this.enrichDocumentsWithProductMetadata(tenantId, orders);
     } catch (err: any) {
       console.error('Error fetching purchase orders:', err);
       return [];
@@ -101,11 +105,59 @@ export class PurchasesController {
     if (!tenantId) {
       return [];
     }
-    return await this.receptionRepository.find({
+    const receptions = await this.receptionRepository.find({
       where: { tenant_id: tenantId },
       relations: ['items'],
       order: { created_at: 'DESC' },
     });
+    return await this.enrichDocumentsWithProductMetadata(tenantId, receptions);
+  }
+
+  private async enrichDocumentsWithProductMetadata<
+    TItem extends { product_id?: string | null },
+    TDoc extends { items?: TItem[] },
+  >(tenantId: string, documents: TDoc[]): Promise<TDoc[]> {
+    const productIds = Array.from(
+      new Set(
+        documents.flatMap((doc) =>
+          (doc.items || [])
+            .map((item) => item.product_id)
+            .filter((productId): productId is string => Boolean(productId)),
+        ),
+      ),
+    );
+
+    if (productIds.length === 0) {
+      return documents;
+    }
+
+    const products = await this.productRepository.find({
+      select: ['id', 'name', 'sku'],
+      where: {
+        tenant_id: tenantId,
+        id: In(productIds),
+      },
+      withDeleted: true,
+    });
+
+    const productsById = new Map<string, Pick<Product, 'id' | 'name' | 'sku'>>(
+      products.map((product) => [product.id, product]),
+    );
+
+    return documents.map((doc) => ({
+      ...doc,
+      items: (doc.items || []).map((item) => {
+        const product = item.product_id ? productsById.get(item.product_id) : undefined;
+        if (!product) {
+          return item;
+        }
+        return {
+          ...item,
+          product_name: product.name,
+          sku: product.sku,
+        };
+      }),
+    }));
   }
 
   @Post('receptions')
