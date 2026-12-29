@@ -13,6 +13,7 @@
     "build": "nest build",
     "seed": "node -r ts-node/register src/seed.ts",
     "test": "jest",
+    "test:integration": "jest --config jest.integration.config.js --runInBand",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
