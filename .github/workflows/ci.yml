@@ -95,3 +95,44 @@ jobs:
 
       - name: "Quality Gate 4: Production Build Gate"
         run: npm run build
+
+  db-integration-tests:
+    name: Backend DB Integration Tests (PostgreSQL 15)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: ari_admin
+          POSTGRES_PASSWORD: ari_password_2026
+          POSTGRES_DB: ari_erp_test
+        ports:
+          - 5444:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: "Setup Node.js Environment"
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: "Install Dependencies"
+        run: npm install --legacy-peer-deps
+
+      - name: "Quality Gate 5: Real PostgreSQL Integration & Migrations Suite"
+        env:
+          TEST_DB_HOST: 127.0.0.1
+          TEST_DB_PORT: 5444
+          TEST_DB_USER: ari_admin
+          TEST_DB_PASSWORD: ari_password_2026
+          TEST_DB_NAME: ari_erp_test
+        run: npm run test:integration
