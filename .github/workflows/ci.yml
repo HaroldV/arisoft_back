@@ -94,7 +94,14 @@ jobs:
           echo "✅ SaaS Plan Lifecycle & Access Matrix Gate Passed."
 
       - name: "Quality Gate 4: Production Build Gate"
-        run: npm run build
+        run: |
+          npm run build
+          if [ ! -f dist/main.js ]; then
+            echo "❌ Production Build Gate Failed: dist/main.js was not emitted by nest build."
+            ls -la dist || true
+            exit 1
+          fi
+          echo "✅ Production Build Gate Passed (dist/main.js verified)."
 
   db-integration-tests:
     name: Backend DB Integration Tests (PostgreSQL 15)
